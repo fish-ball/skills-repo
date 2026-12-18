@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://devops-flow.local/schemas/plan.schema.json",
+  "title": "RequirementPlan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "requirement_id", "status", "tasks"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "requirement_id": {"type": "string", "pattern": "^REQ-[0-9]{4}$"},
+    "status": {"enum": ["draft", "review", "approved", "active", "completed", "superseded"]},
+    "source_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "origin": {"type": "string"},
+        "captured_at": {"type": ["string", "null"]},
+        "ref": {"type": ["string", "null"]}
+      }
+    },
+    "document": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"const": "plan.md"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "updated_at": {"type": ["string", "null"]}
+      }
+    },
+    "review": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["status", "by", "at", "plan_sha256", "requirement_sha256", "uat_plan_sha256"],
+      "properties": {
+        "status": {"enum": ["pending", "approved", "changes_requested"]},
+        "by": {"type": ["string", "null"]},
+        "at": {"type": ["string", "null"]},
+        "plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "requirement_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "uat_plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "comment": {"type": ["string", "null"]}
+      }
+    },
+    "approach": {"type": "string"},
+    "decisions": {"type": "array", "items": {"type": "string"}},
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "status"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^TASK-[0-9]{4}$"},
+          "title": {"type": "string", "minLength": 1},
+          "status": {"enum": ["todo", "in_progress", "blocked", "done"]},
+          "depends_on": {"type": "array", "items": {"type": "string", "pattern": "^TASK-[0-9]{4}$"}},
+          "files": {"type": "array", "items": {"type": "string"}},
+          "acceptance": {"type": "array", "items": {"type": "string"}},
+          "ac_ids": {"type": "array", "items": {"type": "string", "pattern": "^AC-[0-9]+$"}},
+          "commit": {"type": ["string", "null"]},
+          "evidence": {"type": "array", "items": {"type": "string"}},
+          "started_at": {"type": ["string", "null"]},
+          "done_at": {"type": ["string", "null"]},
+          "notes": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "updated_at": {"type": ["string", "null"]},
+    "revision": {"type": "integer", "minimum": 1}
+  }
+}

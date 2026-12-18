@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://devops-flow.local/schemas/event.schema.json",
+  "title": "DevopsEvent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "entity", "type", "actor", "at", "refs"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "pattern": "^EVT-[0-9]{6}$"},
+    "entity": {"type": "string", "pattern": "^(REQ|BUG)-[0-9]{4}$"},
+    "type": {"type": "string", "minLength": 1},
+    "from": {"type": ["string", "null"]},
+    "to": {"type": ["string", "null"]},
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "name"],
+      "properties": {
+        "type": {"enum": ["human", "agent", "ci"]},
+        "name": {"type": "string", "minLength": 1}
+      }
+    },
+    "at": {"type": "string", "format": "date-time"},
+    "note": {"type": "string"},
+    "refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commit": {"type": ["string", "null"]},
+        "task": {"type": ["string", "null"]},
+        "defect": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

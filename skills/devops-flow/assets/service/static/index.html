@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DevOps 项目管理</title>
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>DevOps 项目管理</h1>
+        <p>需求 · 计划 · UAT · 缺陷</p>
+      </div>
+    </div>
+    <div class="controls">
+      <label class="actor">
+        <span>当前用户</span>
+        <input id="actor" value="识别中…" readonly aria-readonly="true" spellcheck="false" autocomplete="off" title="由平台登录身份自动绑定，不可修改">
+        <span id="actor-source" class="actor-source"></span>
+      </label>
+      <span id="health" class="pill pill-wait">检查中</span>
+      <button id="refresh" class="btn btn-ghost" type="button">刷新</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="主导航">
+    <a class="tab" data-route="/board" href="#/board">看板</a>
+    <a class="tab" data-route="/requirements" href="#/requirements">需求</a>
+    <a class="tab" data-route="/defects" href="#/defects">缺陷</a>
+    <a class="tab" data-route="/validate" href="#/validate">校验</a>
+    <a class="tab" data-route="/git" href="#/git">Git</a>
+  </nav>
+
+  <main id="view" class="view">
+    <div class="loading">加载中…</div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="static/js/app.js"></script>
+</body>
+</html>

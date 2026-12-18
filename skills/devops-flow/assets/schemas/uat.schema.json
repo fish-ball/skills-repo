@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://devops-flow.local/schemas/uat.schema.json",
+  "title": "RequirementUat",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "requirement_id", "status", "cases", "signoff"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "requirement_id": {"type": "string", "pattern": "^REQ-[0-9]{4}$"},
+    "status": {"enum": ["not_started", "in_progress", "passed", "failed", "blocked"]},
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "priority", "title", "status"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^UAT-[0-9]{4}$"},
+          "priority": {"enum": ["must", "should", "could"]},
+          "ac_ids": {"type": "array", "items": {"type": "string", "pattern": "^AC-[0-9]+$"}},
+          "title": {"type": "string", "minLength": 1},
+          "precondition": {"type": "string"},
+          "steps": {"type": "array", "items": {"type": "string"}},
+          "expected": {"type": "string"},
+          "mode": {"enum": ["human", "auto"]},
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["run"],
+              "properties": {
+                "run": {"type": "string", "minLength": 1},
+                "cwd": {"type": "string", "minLength": 1},
+                "expect_exit": {"type": "integer"},
+                "expect_stdout_contains": {"type": "array", "items": {"type": "string"}},
+                "expect_stdout_not_contains": {"type": "array", "items": {"type": "string"}}
+              }
+            }
+          },
+          "actual": {"type": ["string", "null"]},
+          "status": {"enum": ["not_run", "executed", "passed", "failed", "blocked"]},
+          "defect_ids": {"type": "array", "items": {"type": "string", "pattern": "^BUG-[0-9]{4}$"}},
+          "evidence": {"type": "array", "items": {"type": "string"}},
+          "report": {"type": ["string", "null"]},
+          "tested_by": {"type": ["string", "null"]},
+          "tested_at": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "signoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "by", "at", "decision", "comment"],
+      "properties": {
+        "required": {"type": "boolean"},
+        "by": {"type": ["string", "null"]},
+        "at": {"type": ["string", "null"]},
+        "decision": {"enum": [null, "accepted", "rejected"]},
+        "comment": {"type": ["string", "null"]}
+      }
+    },
+    "updated_at": {"type": ["string", "null"]},
+    "revision": {"type": "integer", "minimum": 1}
+  }
+}

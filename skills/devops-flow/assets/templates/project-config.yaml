@@ -1,0 +1,37 @@
+# 项目配置：只放与本项目有关的内容。
+# 方法默认值（状态机、角色、看板、ID 等）在 skill 的 assets/defaults/config.yaml，
+# 这里写的键会覆盖默认值。改完后跑 `devopsctl check --strict` 确认。
+schema_version: 1
+project: {{PROJECT}}
+
+commit:
+  # types 不填则用默认的 Conventional Commits 类型。
+  # scopes 不填则不限制 scope；填了则提交标题里的 scope 必须在列表里。
+  # scopes: [api, web, db, infra, docs]
+  meta_ref: META
+
+# 暂存区路径分类（相对代码仓库根）。business 路径的提交必须引用 REQ-xxxx / BUG-xxxx；
+# meta 路径（工具、harness、流程文档）用 Refs: META；两类路径不能混在一个提交里。
+paths:
+  business: []
+  meta: []
+
+# 元工程边界：流程自身的迭代不进入需求管理。
+meta:
+  description: 流程自身的迭代不进入需求管理。
+  changelog: skill 的 CHANGELOG.md
+  forbidden_requirement_modules: []
+  forbidden_slug_prefixes: []
+  forbidden_epic_prefixes: []
+
+# `devopsctl verify` 在数据校验之后执行的项目验证命令。
+# when_exists 缺失时跳过该条（例如依赖没装）。
+verification:
+  commands: []
+  # - run: .venv/bin/python -m pytest -q
+  #   cwd: backend
+  #   when_exists: backend/.venv/bin/python
+
+# 数据根自带 Git 仓库时，devopsctl 每次写入后自动提交；关掉则只写文件。
+data_repo:
+  auto_commit: true

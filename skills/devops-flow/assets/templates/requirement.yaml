@@ -1,0 +1,33 @@
+schema_version: 1
+id: REQ-0000
+title: 需求标题
+slug: requirement-slug
+type: feature
+status: draft
+priority: P1
+epic: null
+owner: user
+created_at: "2026-01-01T00:00:00+08:00"
+updated_at: "2026-01-01T00:00:00+08:00"
+revision: 1
+depends_on: []
+goal: 一句话说明要解决的问题与业务价值。
+non_goals:
+  - 明确不在本期范围的事项。
+acceptance_criteria:
+  - id: AC-1
+    given: 前置条件
+    when: 操作
+    then: 可观察、可验证的结果
+scope:
+  modules: []
+risks:
+  - id: RISK-1
+    text: 风险描述
+    mitigation: 缓解措施
+open_questions: []
+documents:
+  legacy: false
+approval: null
+abandoned_reason: null
+landed: null

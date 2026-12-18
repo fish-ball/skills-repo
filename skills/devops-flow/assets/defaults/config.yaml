@@ -1,0 +1,122 @@
+# devops-flow 方法默认配置。
+# 随 skill 分发，不要在这里写项目相关内容；项目只覆盖与自身有关的键
+# （见 templates/project-config.yaml，写在数据根的 config.yaml 里）。
+schema_version: 1
+
+ids:
+  requirement: {prefix: REQ, width: 4}
+  defect: {prefix: BUG, width: 4}
+  task: {prefix: TASK, width: 4}
+  uat: {prefix: UAT, width: 4}
+  event: {prefix: EVT, width: 6}
+  adr: {prefix: ADR, width: 4}
+  release: {prefix: REL, width: 4}
+
+statuses:
+  requirement: [draft, review, in_progress, acceptance, done, abandoned]
+  plan: [draft, review, approved, active, completed, superseded]
+  task: [todo, in_progress, blocked, done]
+  uat: [not_started, in_progress, passed, failed, blocked]
+  uat_case: [not_run, executed, passed, failed, blocked]
+  defect: [open, triaged, in_progress, fixed, closed, reopened, wontfix]
+
+documents:
+  requirement_md: requirement.md
+  plan_md: plan.md
+  hash: sha256
+  requirement_sections: [背景, 目标, 范围]
+  plan_sections: [方案, 任务, 测试, 风险]
+
+transitions:
+  # 需求状态机与 devopsctl.REQ_TRANSITIONS 保持一致（口径以代码为准）。
+  # 需求池 → 评审中（澄清、调整、评审）→ 执行中 → 验收中 → 已完成；评审通过即进入执行。
+  requirement:
+    draft: [review, abandoned]
+    review: [in_progress, draft, abandoned]
+    in_progress: [acceptance, review, abandoned]
+    acceptance: [done, in_progress, abandoned]
+    done: [in_progress]
+    abandoned: [draft, review, in_progress]
+  task:
+    todo: [in_progress, blocked, done]
+    in_progress: [todo, blocked, done]
+    blocked: [todo, in_progress]
+    done: [in_progress]
+  # 缺陷状态机与 devopsctl.DEFECT_TRANSITIONS / DEFECT_ACTIONS 保持一致（口径以代码为准）。
+  # 关闭（closed）与不修复（wontfix）只能由 human 执行；fixed 之后由 human 验证。
+  defect:
+    open: [triaged, in_progress, wontfix]
+    triaged: [in_progress, wontfix]
+    in_progress: [fixed, wontfix]
+    fixed: [closed, reopened]
+    closed: [reopened]
+    reopened: [triaged, in_progress]
+    wontfix: [reopened]
+
+commit:
+  types: [feat, fix, docs, refactor, test, chore, perf, build, ci, revert]
+  max_subject_length: 72
+  meta_ref: META
+
+# 暂存区路径分类（相对代码仓库根）。项目必须覆盖；默认为空表示不分类。
+paths:
+  meta: []
+  business: []
+
+# 元工程边界：流程自身的迭代不进入需求管理。哪些模块 / slug / epic 算元工程由项目决定。
+meta:
+  description: 流程自身（skill、harness、流程文档）的迭代不进入需求管理。
+  changelog: skill 的 CHANGELOG.md
+  forbidden_requirement_modules: []
+  forbidden_slug_prefixes: []
+  forbidden_epic_prefixes: []
+
+roles:
+  # 只有 human 可以评审计划、通过 UAT、签收、关闭缺陷、标记缺陷「不修复」。
+  # 机械（auto）用例由 `devopsctl uat-run` 执行，只记录 executed / failed 并出报告，
+  # 由 human 审查报告后标记 passed。
+  human_gates: [review_plan, pass_uat, signoff, close_defect, wontfix_defect]
+  agent_may: [create_draft, write_plan, submit_plan, start_task, mark_acceptance, record_failure, attach_evidence, run_auto_uat]
+
+definition_of_ready:
+  - requirement.md 与 plan.md 已写清
+  - 目标、非目标、验收标准、风险已列出
+  - 计划至少有一个可执行任务，且任务覆盖 AC
+  - UAT 用例已定义并覆盖 AC
+  - human 已评审计划并批准
+
+definition_of_done:
+  - 所有任务 done，且有 commit 或 evidence
+  - 自动化测试通过
+  - 文档与迁移已同步
+  - must UAT 全部 passed
+  - 无未关闭 S1/S2 缺陷
+  - human 已签收
+  - landed commit/tag 可选记录
+
+board:
+  columns:
+    - {key: draft, title: DRAFT, statuses: [draft]}
+    - {key: review, title: REVIEW, statuses: [review]}
+    - {key: in_progress, title: IN PROGRESS, statuses: [in_progress]}
+    - {key: acceptance, title: ACCEPTANCE, statuses: [acceptance]}
+    - {key: done, title: DONE, statuses: [done]}
+    - {key: abandoned, title: ABANDONED, statuses: [abandoned]}
+
+# UAT 用例的执行方式（uat.yaml 的 cases[].mode）：
+#   human（默认）由人逐项执行；
+#   auto 由 `devopsctl uat-run` 机械执行 checks 并生成报告。auto 用例的命令随
+#   UAT 定义在计划评审时 hash 冻结。检查全部通过只进入 executed（待确认），
+#   human 审查报告后逐条记录 passed / failed。
+uat:
+  auto:
+    timeout_seconds: 300   # 单条检查的超时
+    report_tail_lines: 40  # 报告内每条检查保留的输出行数；完整日志另存
+
+# `devopsctl verify` 在数据校验之后执行的项目验证命令：{run, cwd, when_exists}。
+verification:
+  commands: []
+
+# 数据根自带 Git 仓库时，devopsctl 每次写入后自动提交一条记录。
+data_repo:
+  auto_commit: true

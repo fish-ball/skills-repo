@@ -1,0 +1,15 @@
+schema_version: 1
+id: EVT-000000
+entity: REQ-0000
+type: created
+from: null
+to: draft
+actor:
+  type: agent
+  name: claude
+at: "2026-01-01T00:00:00+08:00"
+note: ""
+refs:
+  commit: null
+  task: null
+  defect: null

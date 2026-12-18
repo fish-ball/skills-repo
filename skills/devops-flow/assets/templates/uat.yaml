@@ -1,0 +1,35 @@
+schema_version: 1
+requirement_id: REQ-0000
+status: not_started
+cases:
+  - id: UAT-0001
+    priority: must
+    ac_ids: [AC-1]
+    title: UAT 用例标题
+    precondition: 前置条件
+    steps:
+      - 操作步骤
+    expected: 预期结果
+    # human（默认）由人逐项执行；auto 由 `devopsctl uat-run` 机械执行 checks，
+    # 结果先进入 executed（待确认），human 审查报告后记录 passed / failed：
+    # mode: auto
+    # checks:
+    #   - run: uv run pytest tests/contracts -q
+    #     cwd: backend
+    #     expect_exit: 0
+    mode: human
+    actual: null
+    status: not_run
+    defect_ids: []
+    evidence: []
+    report: null
+    tested_by: null
+    tested_at: null
+signoff:
+  required: true
+  by: null
+  at: null
+  decision: null
+  comment: null
+updated_at: "2026-01-01T00:00:00+08:00"
+revision: 1

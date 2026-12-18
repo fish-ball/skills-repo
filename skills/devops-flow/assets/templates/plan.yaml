@@ -1,0 +1,27 @@
+schema_version: 1
+requirement_id: REQ-0000
+status: draft
+source_plan:
+  origin: claude-plan
+  captured_at: "2026-01-01T00:00:00+08:00"
+  ref: null
+document: null
+review: null
+approach: 说明实现路径、边界与取舍。
+decisions:
+  - 关键设计决策
+tasks:
+  - id: TASK-0001
+    title: 任务标题
+    status: todo
+    depends_on: []
+    files: []
+    acceptance: []
+    ac_ids: [AC-1]
+    commit: null
+    evidence: []
+    started_at: null
+    done_at: null
+    notes: null
+updated_at: "2026-01-01T00:00:00+08:00"
+revision: 1
