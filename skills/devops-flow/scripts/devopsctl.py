@@ -162,9 +162,10 @@ REQ_TRANSITIONS: dict[str, set[str]] = {
 # during backfill.
 DOCS_REQUIRED_STATUSES = {"in_progress", "acceptance", "done"}
 UAT_REQUIRED_STATUSES = {"in_progress", "acceptance", "done"}
-# 打回、恢复、签收与重开只能由 human 执行。挑选需求进评审中（draft -> review）
-# 与评审通过后开始执行（review -> in_progress）不限角色：批准本身已由 human 做出。
-HUMAN_REVIEW_TRANSITIONS = {
+# 打回、恢复、签收后完成与重开：Agent 可以按用户在对话中的明确指示执行，执行时必须带
+# --instructed-by human:<name> 记录指示人；human 自己执行不需要。挑选需求进评审中
+# （draft -> review）、评审通过后开始执行（review -> in_progress）与其他流转不限角色。
+INSTRUCTED_TRANSITIONS = {
     ("acceptance", "done"),
     ("done", "in_progress"),
     ("review", "draft"),
@@ -2318,8 +2319,18 @@ def command_transition(args: argparse.Namespace) -> int:
         raise DevopsError(f"非法状态转换: {current} -> {target}")
 
     actor = actor_from_text(args.actor)
-    if (current, target) in HUMAN_REVIEW_TRANSITIONS and actor["type"] != "human":
-        raise DevopsError(f"{current} -> {target} 只能由 human 执行")
+    instructed_by = (args.instructed_by or "").strip()
+    if instructed_by and actor_from_text(instructed_by)["type"] != "human":
+        raise DevopsError("--instructed-by 必须是 human:<name>")
+    if (
+        (current, target) in INSTRUCTED_TRANSITIONS
+        and actor["type"] != "human"
+        and not instructed_by
+    ):
+        raise DevopsError(
+            f"{current} -> {target} 需要人工指示：Agent 执行时带 "
+            "--instructed-by human:<name>（在对话里给出指示的人）"
+        )
 
     plan_entry = repo.plans.get(rid)
     plan = plan_entry[1] if plan_entry else {}
@@ -2387,6 +2398,12 @@ def command_transition(args: argparse.Namespace) -> int:
         note=args.note or "",
         from_status=previous,
         to_status=target,
+        refs={
+            "commit": None,
+            "task": None,
+            "defect": None,
+            "instructed_by": instructed_by or None,
+        },
     )
     print(f"{rid}: {previous} -> {target}")
     return 0
@@ -3829,6 +3846,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_transition.add_argument("--actor", default="agent:claude")
     p_transition.add_argument("--note", default="")
     p_transition.add_argument("--reason", default="")
+    p_transition.add_argument(
+        "--instructed-by",
+        default="",
+        help="打回、恢复、签收后完成或重开由 Agent 执行时，给出指示的 human:<name>",
+    )
 
     p_task = sub.add_parser("task-set", help="更新任务状态")
     p_task.add_argument("--requirement", required=True)

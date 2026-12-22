@@ -873,7 +873,7 @@ class FlowTests(SandboxCase):
         self.assertEqual("v0.1.0", req["landed"]["tag"])
         self.ok("check", "--strict")
         self.assertIn(f"devopsctl transition {rid}", self.data_log())
-        events = [devopsctl.load_yaml(p) for p in self.req_dir().glob("events/*.yaml")]
+        events = [devopsctl.load_yaml(p) for p in sorted(self.req_dir().glob("events/*.yaml"))]
         self.assertEqual(
             {"created", "plan_submitted", "plan_reviewed", "status_changed",
              "task_status_changed", "uat_result", "signoff", "landed"},
@@ -911,6 +911,44 @@ class FlowTests(SandboxCase):
         self.assertEqual("in_progress", self._status(rid))
         self.ok("check")
 
+    def test_agent_transitions_on_human_instruction(self) -> None:
+        rid = self.new_requirement()
+        self._fill_plan()
+        self.ok("transition", rid, "--to", "review")
+        self._approve(rid)
+        self.ok(
+            "task-set", "--requirement", rid, "--task", "TASK-0001",
+            "--status", "done", "--evidence", "自测通过",
+        )
+        self.ok("transition", rid, "--to", "acceptance")
+        self.ok(
+            "uat-result", "--requirement", rid, "--case", "UAT-0001",
+            "--status", "passed", "--actor", "human:tester", "--actual", "通过",
+        )
+        self.ok("signoff", "--requirement", rid, "--decision", "accepted", "--actor", "human:tester")
+
+        # 签收之后，Agent 不带指示人不能进入 done；指示人必须是 human。
+        code, _out, err = self.cli("transition", rid, "--to", "done", "--actor", "agent:claude")
+        self.assertEqual(1, code)
+        self.assertIn("--instructed-by", err)
+        code, _out, err = self.cli(
+            "transition", rid, "--to", "done", "--actor", "agent:claude",
+            "--instructed-by", "agent:claude",
+        )
+        self.assertEqual(1, code)
+        self.assertIn("human:<name>", err)
+        self.ok(
+            "transition", rid, "--to", "done", "--actor", "agent:claude",
+            "--instructed-by", "human:tester",
+        )
+        self.assertEqual("done", self._status(rid))
+        events = [devopsctl.load_yaml(p) for p in sorted(self.req_dir().glob("events/*.yaml"))]
+        finished = [
+            e for e in events if e["type"] == "status_changed" and e.get("to") == "done"
+        ][-1]
+        self.assertEqual("human:tester", finished["refs"]["instructed_by"])
+        self.ok("check", "--strict")
+
     def test_send_back_to_review_clears_the_approval(self) -> None:
         rid = self.new_requirement()
         self._fill_plan()
@@ -918,12 +956,22 @@ class FlowTests(SandboxCase):
         self._approve(rid)
         self.assertEqual("in_progress", self._status(rid))
 
+        # 打回要有人工指示：Agent 不带 --instructed-by 被拒，带上即可。
         code, _out, err = self.cli("transition", rid, "--to", "review", "--actor", "agent:claude")
         self.assertEqual(1, code)
-        self.assertIn("human", err)
+        self.assertIn("--instructed-by", err)
 
-        self.ok("transition", rid, "--to", "review", "--actor", "human:tester")
+        self.ok(
+            "transition", rid, "--to", "review", "--actor", "agent:claude",
+            "--instructed-by", "human:tester",
+        )
         self.assertEqual("review", self._status(rid))
+        events = [devopsctl.load_yaml(p) for p in sorted(self.req_dir().glob("events/*.yaml"))]
+        sent_back = [
+            e for e in events if e["type"] == "status_changed" and e.get("to") == "review"
+        ][-1]
+        self.assertEqual("agent", sent_back["actor"]["type"])
+        self.assertEqual("human:tester", sent_back["refs"]["instructed_by"])
         self.assertEqual("draft", self._plan(rid)["status"])
         self.assertIsNone(self._plan(rid)["review"])
         self.assertIsNone(
@@ -960,12 +1008,15 @@ class FlowTests(SandboxCase):
         self.assertNotIn("cancelled_reason", req)
         self.ok("check")
 
-        # 恢复只能由 human。
+        # 恢复要有人工指示：Agent 不带 --instructed-by 被拒，带上即可。
         for target in ("draft", "review", "in_progress"):
             code, _out, err = self.cli("transition", rid, "--to", target, "--actor", "agent:claude")
             self.assertEqual(1, code, target)
-            self.assertIn("human", err)
-        self.ok("transition", rid, "--to", "draft", "--actor", "human:tester")
+            self.assertIn("--instructed-by", err)
+        self.ok(
+            "transition", rid, "--to", "draft", "--actor", "agent:claude",
+            "--instructed-by", "human:tester",
+        )
         self.assertEqual("draft", self._status(rid))
 
     def test_migrate_status_maps_retired_statuses(self) -> None:

@@ -4,6 +4,28 @@
 
 ## Unreleased
 
+### 不涉及界面的验收用例由 Agent 执行并出验收报告
+
+- `mode: human` 的用例不再一律由 human 亲自执行：不涉及界面的由 Agent 实际跑一遍（真实调用、
+  脚本、临时实例、只读副本），结果写进验收报告 `uat-reports/<时间戳>/acceptance.md`。
+- 只有涉及可操作界面的前端验收，或明确不适宜自动运行的场合（需要 owner 的真实凭证、真连外部
+  系统、破坏性操作等），才由 human 亲自执行。
+- 验收报告面向人读：结论、每条用例「做了什么 / 怎么做的 / 结果 / 证据」、需要 human 判断的点、
+  风险与未覆盖项；不接受只贴单元测试输出。
+- human 专属动作不变：计划评审、UAT `passed`、签收、关闭缺陷、标记「不修复」。
+- `SKILL.md`、`references/workflow.md`、`references/playbooks/uat.md`、
+  `references/data-contract.md` 同步。
+
+### 状态流转可由 Agent 按人工指示执行
+
+- 需求状态流转（`transition`）不再限制角色：用户在对话里说「验收」「打回」「重开」等，
+  Agent 直接替他流转到位。
+- 打回、恢复、签收后完成与重开（`review → draft`、`in_progress → review`、
+  `abandoned → *`、`acceptance → done`、`done → in_progress`）由非 human 执行时必须带
+  `--instructed-by human:<name>`，指示人写进事件的 `refs.instructed_by`；不带会被拒绝。
+- human 专属动作不变：计划评审、UAT `passed`、签收、关闭缺陷、标记「不修复」、软删除缺陷。
+- `SKILL.md`、`references/workflow.md`、`references/playbooks/uat.md` 同步；自测 79 项通过。
+
 ### 需求状态机：READY 并入评审中，blocked / cancelled 合并为废弃
 
 - 需求状态改为 `draft → review → in_progress → acceptance → done`，另有 `abandoned`。

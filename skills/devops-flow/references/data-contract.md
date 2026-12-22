@@ -11,7 +11,7 @@
 │   ├── requirement.yaml        # 目标 / 范围 / 验收标准 / 状态 / 批准
 │   ├── plan.yaml               # 任务 / 评审 / hash
 │   ├── uat.yaml                # UAT 用例 + 签收
-│   ├── uat-reports/            # uat-run 生成的报告与日志
+│   ├── uat-reports/            # uat-run 的报告与日志；Agent 写的 acceptance.md（验收报告）
 │   └── events/                 # 不可变事件
 ├── defects/BUG-xxxx.yaml       # 缺陷；事件在 defects/events/
 ├── adr/ releases/ risks/       # 架构决策、发布说明、风险登记

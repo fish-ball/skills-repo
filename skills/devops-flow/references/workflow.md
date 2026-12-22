@@ -21,11 +21,14 @@ draft → review → in_progress → acceptance → done
 
 回退：
 
-- `review → draft`：human 打回需求池；
-- `in_progress → review`：human 打回重做计划（清掉批准记录，需重新提交评审）；
-- `abandoned → draft / review / in_progress`：human 恢复；
+- `review → draft`：打回需求池；
+- `in_progress → review`：打回重做计划（清掉批准记录，需重新提交评审）；
+- `abandoned → draft / review / in_progress`：从废弃恢复；
 - `acceptance → in_progress`：Agent 返工（会清空签收）；
-- `done → in_progress`：human 重开，需重新签收。
+- `done → in_progress`：重开，需重新签收。
+
+打回、恢复、签收后完成（`acceptance → done`）与重开由 Agent 执行时，必须带
+`--instructed-by human:<name>` 记录在对话里给出指示的人；human 自己执行不需要。
 
 ## 门禁
 
@@ -62,15 +65,18 @@ Agent 做到 `fixed` 为止；`fixed` 之后由 human 验证，通过关闭、�
 |---|---|---|
 | 建需求、写计划、提交评审 | ✓ | ✓ |
 | 挑选需求进评审中、评审通过后开始执行 | ✓ | ✓ |
-| 计划评审、打回 `draft` / `review`、从废弃恢复 | | ✓ |
+| 计划评审 | | ✓ |
 | 开工、任务状态、附证据、进入 `acceptance` | ✓ | ✓ |
-| 执行 auto UAT（`uat-run`）、记录 `failed` / `blocked` | ✓ | ✓ |
-| 记录 UAT `passed`、签收、进入 `done`、重开 `done` | | ✓ |
+| 打回 `draft` / `review`、从废弃恢复、进入 `done`、重开 `done` | ✓（按人工指示） | ✓ |
+| 执行 auto UAT（`uat-run`）、执行不涉及界面的验收用例并写验收报告、记录 `failed` / `blocked` | ✓ | ✓ |
+| 记录 UAT `passed`、签收；亲自执行涉及界面或不适宜自动运行的用例 | | ✓ |
 | 确认缺陷、修复、重开缺陷 | ✓ | ✓ |
 | 关闭缺陷（验证通过）、标记「不修复」、软删除缺陷 | | ✓ |
 
 `--actor` 写成 `agent:<name>` / `human:<name>` / `ci:<name>`。human 专属动作由 CLI 按 actor 类型
 拦截（`plan-review`、`signoff`、`defect-set --status closed|wontfix`、`defect-delete`）。
+状态流转不拦角色；打回、恢复、签收后完成与重开由非 human 执行时必须带
+`--instructed-by human:<name>`，写进事件的 `refs.instructed_by`。
 CLI 是本地可信通道，技术上拦不住伪造 actor 文本；最终审计边界是仓库权限与数据仓库历史。
 
 ## 提交规范

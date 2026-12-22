@@ -57,8 +57,10 @@ python3 .claude/skills/devops-flow/scripts/devopsctl.py where
 | 计划评审 | `plan-review`；通过后需求自动进入 `in_progress` | **human** |
 | 实现 | `task-set`，提交带 `Refs` | Agent |
 | 验收 | `transition --to acceptance`，`uat-run` 执行 auto 用例并出报告 | Agent |
-| 验收 | 审查 auto 报告并逐条确认；执行 human 用例 | **human** |
-| 完成 | `signoff` + `transition --to done` | **human** |
+| 验收 | 执行不涉及界面的用例，写验收报告 `acceptance.md` | Agent |
+| 验收 | 读验收报告并逐条确认；亲自执行涉及界面或不适宜自动运行的用例 | **human** |
+| 完成 | `signoff` | **human** |
+| 完成 | `transition --to done`（签收之后） | Agent（按 owner 指示） |
 
 铁律：
 
@@ -66,9 +68,15 @@ python3 .claude/skills/devops-flow/scripts/devopsctl.py where
 2. 任务标 `done` 必须有 `commit` 或 `evidence`。
 3. Agent 不能评审计划、不能给 UAT 打 `passed`、不能签收、不能关闭缺陷或标记缺陷「不修复」。
    `mode: auto` 的机械用例只能由 `uat-run` 执行：检查全过只进入 `executed`（待确认）。
+   不涉及界面的验收用例由 Agent 实际跑一遍并写验收报告（`references/playbooks/uat.md`）；
+   human 只亲自执行涉及可操作界面或明确不适宜自动运行的用例。
    缺陷做到 `fixed`（已修复 · 待验证）为止，之后由 human 验证并关闭或重开。
 4. `events/` 只增不改；数据文件不手改，一律经 `devopsctl`。
 5. `done` 是终态；`land` 只记录可选的 commit/tag。
+6. 状态流转（`transition`）可以由 Agent 按用户在对话中的明确指示执行：用户说「验收」
+   「打回」「重开」等，就替他流转到位。打回、恢复、签收后完成与重开，Agent 执行时必须带
+   `--instructed-by human:<name>` 记录指示人；human 专属的只有计划评审、UAT `passed`、
+   签收、关闭缺陷与「不修复」。
 
 细节看 `references/workflow.md`（状态机、门禁、回退、提交规范），字段看
 `references/data-contract.md`。
