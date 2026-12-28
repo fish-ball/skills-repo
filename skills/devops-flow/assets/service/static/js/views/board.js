@@ -77,19 +77,53 @@ export async function renderBoard(ctx) {
           <input type="checkbox" id="board-show-ended" ${showEnded ? "checked" : ""}>
           <span>显示废弃</span>
         </label>
+        <input type="search" id="board-search" placeholder="搜索 ID / 标题 / 目标" aria-label="搜索看板">
         <span class="spacer"></span>
-        <span>共 ${total} 个需求</span>
+        <span id="board-total">共 ${total} 个需求</span>
       </div>
-      <div class="board">${columns || '<p class="empty">暂无看板列</p>'}</div>
+      <div class="board" id="board-columns">${columns || '<p class="empty">暂无看板列</p>'}</div>
     </div>
   `);
 
   const toggle = $("#board-show-ended");
+  const search = $("#board-search");
   const onChange = () => {
     showEnded = Boolean(toggle?.checked);
     saveShowEnded(showEnded);
     applyEndedVisibility(showEnded);
   };
+  const renderColumns = () => {
+    const query = (search?.value || "").trim().toLowerCase();
+    const matches = (item) => {
+      if (!query) return true;
+      return [item.id, item.title, item.goal, item.priority, item.status]
+        .some((value) => String(value || "").toLowerCase().includes(query));
+    };
+    let matched = 0;
+    const html = data.columns.map((column) => {
+      const items = (column.items || []).filter(matches);
+      matched += items.length;
+      const key = String(column.key || "");
+      const cards = items.map(card).join("");
+      const hidden = !showEnded && ENDED_KEYS.has(key);
+      return `
+        <section class="column${hidden ? " hidden" : ""}" data-column-key="${esc(key)}">
+          <header><span>${esc(column.title)}</span><span class="count">${items.length}</span></header>
+          <div class="cards">${cards || '<p class="empty">暂无</p>'}</div>
+        </section>
+      `;
+    }).join("");
+    const board = $("#board-columns");
+    if (board) board.innerHTML = html || '<p class="empty">暂无看板列</p>';
+    const totalText = $("#board-total");
+    if (totalText) totalText.textContent = query ? `匹配 ${matched} / 共 ${total} 个需求` : `共 ${total} 个需求`;
+    applyEndedVisibility(showEnded);
+  };
+  const onSearch = () => renderColumns();
   toggle?.addEventListener("change", onChange);
-  return () => toggle?.removeEventListener("change", onChange);
+  search?.addEventListener("input", onSearch);
+  return () => {
+    toggle?.removeEventListener("change", onChange);
+    search?.removeEventListener("input", onSearch);
+  };
 }

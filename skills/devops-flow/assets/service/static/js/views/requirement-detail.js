@@ -55,18 +55,47 @@ export async function renderRequirementDetail(ctx) {
     return;
   }
 
-  let state = { data: null, requirementDoc: null, planDoc: null, reports: [] };
+  let state = {
+    data: null,
+    requirementDoc: null,
+    planDoc: null,
+    reports: [],
+    docsLoaded: { requirement: false, plan: false },
+  };
   let activeTab = normalizeTab(ctx.params.tab);
   let destroyed = false;
   // Report viewer state, kept across in-place refreshes: { run, caseId, log }.
   let viewer = null;
 
-  const fetchDetail = (signal) => Promise.all([
+  // 文档按页签懒加载：首屏只取详情与报告索引，避免一次拉两份大 Markdown。
+  const fetchCore = (signal) => Promise.all([
     api(`/requirements/${encodeURIComponent(id)}`, { signal }),
-    api(`/requirements/${encodeURIComponent(id)}/docs/requirement`, { signal }),
-    api(`/requirements/${encodeURIComponent(id)}/docs/plan`, { signal }),
     api(`/requirements/${encodeURIComponent(id)}/uat-reports`, { signal }),
-  ]).then(([data, requirementDoc, planDoc, reports]) => ({ data, requirementDoc, planDoc, reports }));
+  ]).then(([data, reports]) => ({
+    data,
+    reports,
+    requirementDoc: null,
+    planDoc: null,
+    docsLoaded: { requirement: false, plan: false },
+  }));
+
+  async function ensureDoc(name, signal = ctx.signal) {
+    if (name !== "requirement" && name !== "plan") return false;
+    if (state.docsLoaded?.[name]) return false;
+    try {
+      const doc = await api(`/requirements/${encodeURIComponent(id)}/docs/${name}`, { signal });
+      if (destroyed || signal.aborted) return false;
+      if (name === "requirement") state.requirementDoc = doc;
+      else state.planDoc = doc;
+      state.docsLoaded = { ...(state.docsLoaded || {}), [name]: true };
+      return true;
+    } catch (error) {
+      if (isAbort(error)) return false;
+      state.docsLoaded = { ...(state.docsLoaded || {}), [name]: true };
+      toast(`文档加载失败：${error.message}`, "bad");
+      return true;
+    }
+  }
 
   function paint({ formState = null, scrollTop = 0 } = {}) {
     renderDetail(state.data, id, state.requirementDoc, state.planDoc, state.reports, activeTab);
@@ -159,9 +188,14 @@ export async function renderRequirementDetail(ctx) {
   }
 
   loading("加载需求详情…");
-  state = await fetchDetail(ctx.signal);
+  state = await fetchCore(ctx.signal);
   if (!ctx.isCurrent()) return;
   paint();
+  if ((activeTab === "requirement" || activeTab === "plan")
+    && (await ensureDoc(activeTab, ctx.signal))
+    && !destroyed && ctx.isCurrent()) {
+    paint();
+  }
 
   // Refresh data in place: no loading placeholder, keep the active tab, the
   // panel scroll offset, and any not-yet-submitted form values.
@@ -169,9 +203,13 @@ export async function renderRequirementDetail(ctx) {
     if (destroyed || ctx.signal.aborted) return;
     const formState = snapshotForm();
     const scrollTop = panelScrollTop();
-    const next = await fetchDetail(ctx.signal);
+    const next = await fetchCore(ctx.signal);
     if (destroyed || ctx.signal.aborted) return;
     state = next;
+    if (activeTab === "requirement" || activeTab === "plan") {
+      await ensureDoc(activeTab, ctx.signal);
+    }
+    if (destroyed || ctx.signal.aborted) return;
     paint({ formState, scrollTop });
   }
 
@@ -192,10 +230,14 @@ export async function renderRequirementDetail(ctx) {
       closeReport();
       return;
     }
+    const button = target.closest("button");
+    if (button) button.disabled = true;
     try {
       await handleAction(action, target, id, ctx, refresh);
     } catch (error) {
       if (!isAbort(error)) toast(error.message, "bad");
+    } finally {
+      if (button?.isConnected) button.disabled = false;
     }
   };
   const onKey = (event) => {
@@ -210,10 +252,19 @@ export async function renderRequirementDetail(ctx) {
       view.removeEventListener("click", onClick);
       document.removeEventListener("keydown", onKey);
     },
-    update(nextCtx) {
+    async update(nextCtx) {
       activeTab = normalizeTab(nextCtx.params.tab);
       if (activeTab !== "uat") closeReport();
       switchTab(activeTab);
+      if (activeTab === "requirement" || activeTab === "plan") {
+        const formState = snapshotForm();
+        const scrollTop = panelScrollTop();
+        const loaded = await ensureDoc(activeTab, nextCtx.signal);
+        if (!destroyed && loaded) {
+          paint({ formState, scrollTop });
+          switchTab(activeTab);
+        }
+      }
       return true;
     },
   };
@@ -534,12 +585,20 @@ function renderDetail(data, id, requirementDoc, planDoc, reports = [], activeTab
     </li>
   `).join("");
 
-  const requirementHtml = requirementDoc?.markdown
-    ? renderMarkdown(requirementDoc.markdown)
-    : '<p class="empty">暂无 requirement.md；需求池与评审中可以暂缺，进入执行前必须补齐。</p>';
-  const planHtml = planDoc?.markdown
-    ? renderMarkdown(planDoc.markdown)
-    : '<p class="empty">暂无 plan.md；请在评审中完成实施计划。</p>';
+  const requirementHtml = requirementDoc
+    ? (requirementDoc.markdown
+      ? renderMarkdown(requirementDoc.markdown)
+      : '<p class="empty">暂无 requirement.md；需求池与评审中可以暂缺，进入执行前必须补齐。</p>')
+    : (docs.requirement_present
+      ? '<p class="loading">加载需求文档…</p>'
+      : '<p class="empty">暂无 requirement.md；需求池与评审中可以暂缺，进入执行前必须补齐。</p>');
+  const planHtml = planDoc
+    ? (planDoc.markdown
+      ? renderMarkdown(planDoc.markdown)
+      : '<p class="empty">暂无 plan.md；请在评审中完成实施计划。</p>')
+    : (docs.plan_present
+      ? '<p class="loading">加载实施计划…</p>'
+      : '<p class="empty">暂无 plan.md；请在评审中完成实施计划。</p>');
 
   const hasDocs = Boolean(docs.requirement_present && docs.plan_present);
   const canSubmitPlan = hasDocs && plan.status !== "review" && review.status !== "approved";

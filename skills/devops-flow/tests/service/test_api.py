@@ -264,6 +264,51 @@ def test_validate() -> None:
     assert isinstance(response.json()["data"]["errors"], list)
 
 
+def test_api_etag_revalidation_and_gzip() -> None:
+    first = client.get("/api/board")
+    assert first.status_code == 200
+    etag = first.headers.get("etag")
+    assert etag and etag.startswith('"')
+    assert first.headers.get("cache-control") == "no-cache"
+
+    cached = client.get("/api/board", headers={"If-None-Match": etag})
+    assert cached.status_code == 304
+    assert cached.content == b""
+
+    compressed = client.get("/api/board", headers={"Accept-Encoding": "gzip"})
+    assert compressed.status_code == 200
+    assert compressed.headers.get("content-encoding") == "gzip"
+    assert compressed.json()["ok"] is True
+
+
+def test_metrics_records_recent_requests() -> None:
+    client.get("/api/health")
+    response = client.get("/api/metrics")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["total"] > 0
+    board_stats = next(
+        (item for item in data["paths"] if item["path"] == "/api/board"), None
+    )
+    assert board_stats is not None
+    assert board_stats["count"] >= 1
+    assert board_stats["p95_ms"] >= 0
+
+
+def test_frontend_loads_docs_lazily_and_filters_lists() -> None:
+    detail = client.get("/static/js/views/requirement-detail.js").text
+    assert "ensureDoc" in detail
+    assert "docsLoaded" in detail
+    assert "加载需求文档" in detail
+    board = client.get("/static/js/views/board.js").text
+    assert "board-search" in board
+    requirements = client.get("/static/js/views/requirements.js").text
+    assert "req-search" in requirements
+    defects = client.get("/static/js/views/defects.js").text
+    assert "defect-search" in defects
+    assert "defect-filter-status" in defects
+
+
 def test_static_index_shows_brand() -> None:
     response = client.get("/")
     assert response.status_code == 200

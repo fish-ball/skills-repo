@@ -1,6 +1,7 @@
 # 可选：Web 管理台
 
 同一份数据的 Web 前端：看板、需求详情、任务 / UAT / 缺陷操作、数据校验、Git 状态。
+看板/需求/缺陷支持本地搜索、筛选与分页；需求详情的 `requirement.md` / `plan.md` 按页签懒加载。
 它是 skill `assets/service/` 的部署副本，**自身不存状态**——读走 `devopsctl`，写委托
 `devopsctl` 子进程。CLI 与钩子从不调用服务；服务挂了不影响流程。
 
@@ -43,6 +44,8 @@ DEVOPSCTL=$PWD/../scripts/devopsctl.py DEVOPS_DATA_ROOT=<数据根> DEVOPS_CODE_
 | 身份 | 写操作绑定平台登录身份（`X-Platform-User-*` + `X-Forwarded-Prefix`），不信任请求体里的 `actor`；直连 `127.0.0.1` 回退为 `human:local`（`DEVOPS_LOCAL_ACTOR` 可覆盖） |
 | 版本漂移 | 服务启动时从 skill 加载 `devopsctl`；服务代码是快照。skill 更新后 `/api/health` 的 `stale` 为真，重跑 `deploy_service.sh` |
 | 读取性能 | 读接口经派生索引按文件 mtime/size 增量刷新，写后下一次读取自动更新；索引不可用时回退直接解析 YAML |
+| 传输与缓存 | JSON GET 响应带 `ETag` / `Cache-Control: no-cache`，支持 `If-None-Match` 返回 304；大于 800B 的响应启用 gzip |
+| 请求指标 | `GET /api/metrics` 返回最近请求的分路径计数、平均 / p50 / p95 / 最大耗时（内存环形缓冲，不落盘） |
 | 故障隔离 | `install-check` 失败只挡服务启动；数据根不可用时 `/api/health` 返回 `data_unavailable` |
 | 边界 | 一个服务只服务一个数据根；同实例多项目 = 多个数据根 + 多个服务名 |
 
@@ -82,6 +85,7 @@ GET  /api/defects/{id}                  # 缺陷 + 关联需求 / UAT 用例 + �
 POST /api/defects/{id}/status
 POST /api/defects/{id}/delete
 GET  /api/validate
+GET  /api/metrics                        # 最近接口请求耗时统计（内存）
 GET  /api/git/status                     # 代码仓库 + 数据仓库
 ```
 

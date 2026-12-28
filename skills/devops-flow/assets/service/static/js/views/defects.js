@@ -6,13 +6,17 @@ import { defectChip, loadDefectFlow } from "../core/defect-flow.js";
 import { $, esc, fmt, loading, render, toast } from "../core/ui.js";
 
 const CREATE_MODAL = "#defect-create-modal";
+const PAGE_SIZE = 50;
+const STATUSES = ["open", "triaged", "in_progress", "fixed", "closed", "reopened", "wontfix"];
+const SEVERITIES = ["S1", "S2", "S3", "S4"];
 
 /**
  * 缺陷列表：只读总览。流转、删除都在缺陷详情页里做，那里才有「下一步 / 谁来做」
- * 的指引；新建收在弹窗里，不再占据页面顶部。
+ * 的指引；新建收在弹窗里，不再占据页面顶部。筛选、搜索与分页均在本地完成。
  */
 export async function renderDefects(ctx) {
   let destroyed = false;
+  const filters = { query: "", status: "", severity: "", page: 1 };
   const fetchAll = (signal) => Promise.all([
     api("/defects", { signal }),
     api("/requirements", { signal }),
@@ -27,13 +31,74 @@ export async function renderDefects(ctx) {
 
   const view = $("#view");
 
-  // Re-render the list in place; the create modal starts closed and empty.
+  function filtered() {
+    const query = filters.query.trim().toLowerCase();
+    return state.defects.filter((defect) => {
+      if (filters.status && defect.status !== filters.status) return false;
+      if (filters.severity && defect.severity !== filters.severity) return false;
+      if (!query) return true;
+      return [defect.id, defect.title, defect.actual, defect.requirement_id]
+        .some((value) => String(value || "").toLowerCase().includes(query));
+    });
+  }
+
+  function renderResults() {
+    const matches = filtered();
+    const pages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+    if (filters.page > pages) filters.page = pages;
+    const start = (filters.page - 1) * PAGE_SIZE;
+    const visible = matches.slice(start, start + PAGE_SIZE);
+    const rows = visible.map((defect) => `
+      <tr>
+        <td class="mono col-id"><a class="link" href="${defectHref(defect.id)}">${esc(defect.id)}</a></td>
+        <td>${esc(defect.title)}<div class="muted clamp-2">${esc(defect.actual || "")}</div></td>
+        <td class="col-id"><a class="link mono" href="#/requirements/${encodeURIComponent(defect.requirement_id)}">${esc(defect.requirement_id)}</a></td>
+        <td class="col-num">${esc(defect.severity)}</td>
+        <td class="col-status">${defectChip(state.flow, defect.status)}</td>
+        <td class="mono col-time">${esc(fmt(defect.updated_at))}</td>
+        <td class="col-act-narrow"><a class="btn btn-sm" href="${defectHref(defect.id)}">详情</a></td>
+      </tr>
+    `).join("");
+    const pager = pages > 1
+      ? `<div class="toolbar pager">
+          <span class="muted">第 ${filters.page} / ${pages} 页</span>
+          <span class="spacer"></span>
+          <button class="btn btn-sm" type="button" data-page="${filters.page - 1}" ${filters.page <= 1 ? "disabled" : ""}>上一页</button>
+          <button class="btn btn-sm" type="button" data-page="${filters.page + 1}" ${filters.page >= pages ? "disabled" : ""}>下一页</button>
+        </div>`
+      : "";
+    const count = $("#defect-count");
+    if (count) count.textContent = `显示 ${matches.length} / 共 ${state.defects.length} 条`;
+    const container = $("#defect-results");
+    if (!container) return;
+    container.innerHTML = `
+      <div class="table-wrap"><table class="fixed">
+        <thead><tr><th class="col-id">ID</th><th>标题 / 实际</th><th class="col-id">需求</th><th class="col-num">级别</th><th class="col-status">状态</th><th class="col-time">更新时间</th><th class="col-act-narrow">操作</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="7" class="empty">没有符合筛选条件的缺陷</td></tr>'}</tbody>
+      </table></div>
+      ${pager}
+    `;
+  }
+
+  // Re-render the list in place; the create modal stays as-is (closed and empty).
   async function refresh() {
     if (destroyed || ctx.signal.aborted) return;
     const next = await fetchAll(ctx.signal);
     if (destroyed || ctx.signal.aborted) return;
     state = next;
-    renderDefectPage(state);
+    updateRequirementOptions();
+    renderResults();
+  }
+
+  function updateRequirementOptions() {
+    const select = $('#defect-form select[name="requirement_id"]');
+    if (!select) return;
+    const selected = select.value;
+    const defaultRequirement = latestRequirementId(state.requirements);
+    const options = state.requirements
+      .map((item) => `<option value="${esc(item.id)}" ${item.id === (selected || defaultRequirement) ? "selected" : ""}>${esc(item.id)} · ${esc(item.title)}</option>`)
+      .join("");
+    select.innerHTML = options || '<option value="">暂无需求</option>';
   }
 
   function openCreate() {
@@ -50,6 +115,19 @@ export async function renderDefects(ctx) {
     $("#defect-open-create")?.focus();
   }
 
+  const onFilterInput = () => {
+    filters.query = $("#defect-search")?.value || "";
+    filters.page = 1;
+    renderResults();
+  };
+  const onFilterChange = (event) => {
+    if (event.target.id === "defect-filter-status") filters.status = event.target.value;
+    else if (event.target.id === "defect-filter-severity") filters.severity = event.target.value;
+    else return;
+    filters.page = 1;
+    renderResults();
+  };
+
   const onSubmit = async (event) => {
     if (event.target.id !== "defect-form") return;
     event.preventDefault();
@@ -58,6 +136,8 @@ export async function renderDefects(ctx) {
     try {
       await createDefect(event.target, ctx);
       toast("缺陷已创建");
+      event.target.reset();
+      closeCreate();
       await refresh();
     } catch (error) {
       // Keep the modal open with the input intact so the user can retry.
@@ -69,21 +149,33 @@ export async function renderDefects(ctx) {
 
   const onClick = (event) => {
     const target = event.target.closest("[data-action]");
-    if (!target) return;
-    if (target.dataset.action === "open-create") openCreate();
-    else if (target.dataset.action === "close-create") closeCreate();
+    if (target) {
+      if (target.dataset.action === "open-create") openCreate();
+      else if (target.dataset.action === "close-create") closeCreate();
+      return;
+    }
+    const pager = event.target.closest("[data-page]");
+    if (pager && !pager.disabled) {
+      filters.page = Number(pager.dataset.page) || 1;
+      renderResults();
+    }
   };
 
   const onKey = (event) => {
     if (event.key === "Escape") closeCreate();
   };
 
+  view.addEventListener("input", onFilterInput);
+  view.addEventListener("change", onFilterChange);
   view.addEventListener("submit", onSubmit);
   view.addEventListener("click", onClick);
   document.addEventListener("keydown", onKey);
+  renderResults();
 
   return () => {
     destroyed = true;
+    view.removeEventListener("input", onFilterInput);
+    view.removeEventListener("change", onFilterChange);
     view.removeEventListener("submit", onSubmit);
     view.removeEventListener("click", onClick);
     document.removeEventListener("keydown", onKey);
@@ -101,37 +193,34 @@ function latestRequirementId(requirements) {
   )[0]?.id || "";
 }
 
-function renderDefectPage({ defects, requirements, flow }) {
+function renderDefectPage({ requirements, flow }) {
   const defaultRequirement = latestRequirementId(requirements);
   const options = requirements
     .map((item) => `<option value="${esc(item.id)}" ${item.id === defaultRequirement ? "selected" : ""}>${esc(item.id)} · ${esc(item.title)}</option>`)
     .join("");
-
-  const rows = defects.map((defect) => `
-    <tr>
-      <td class="mono col-id"><a class="link" href="${defectHref(defect.id)}">${esc(defect.id)}</a></td>
-      <td>${esc(defect.title)}<div class="muted clamp-2">${esc(defect.actual || "")}</div></td>
-      <td class="col-id"><a class="link mono" href="#/requirements/${encodeURIComponent(defect.requirement_id)}">${esc(defect.requirement_id)}</a></td>
-      <td class="col-num">${esc(defect.severity)}</td>
-      <td class="col-status">${defectChip(flow, defect.status)}</td>
-      <td class="mono col-time">${esc(fmt(defect.updated_at))}</td>
-      <td class="col-act-narrow"><a class="btn btn-sm" href="${defectHref(defect.id)}">详情</a></td>
-    </tr>
-  `).join("");
+  const statusOptions = STATUSES
+    .map((value) => `<option value="${esc(value)}">${esc(value)}</option>`)
+    .join("");
+  const severityOptions = SEVERITIES
+    .map((value) => `<option value="${esc(value)}">${esc(value)}</option>`)
+    .join("");
 
   render(`
     <div class="toolbar">
-      <h2>缺陷</h2>
-      <span class="muted">共 ${defects.length} 条</span>
+      <h2>缺陷 <span class="muted" id="defect-count"></span></h2>
       <span class="spacer"></span>
+      <input type="search" id="defect-search" placeholder="搜索 ID / 标题 / 需求" aria-label="搜索缺陷">
+      <select id="defect-filter-status" aria-label="按状态筛选">
+        <option value="">全部状态</option>${statusOptions}
+      </select>
+      <select id="defect-filter-severity" aria-label="按级别筛选">
+        <option value="">全部级别</option>${severityOptions}
+      </select>
       <button class="btn btn-primary" type="button" id="defect-open-create" data-action="open-create">新建缺陷</button>
     </div>
 
     <div class="panel">
-      <div class="table-wrap"><table class="fixed">
-        <thead><tr><th class="col-id">ID</th><th>标题 / 实际</th><th class="col-id">需求</th><th class="col-num">级别</th><th class="col-status">状态</th><th class="col-time">更新时间</th><th class="col-act-narrow">操作</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="7" class="empty">暂无缺陷；点右上角「新建缺陷」记录第一条。</td></tr>'}</tbody>
-      </table></div>
+      <div id="defect-results"></div>
     </div>
 
     <div id="defect-create-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="defect-create-title">

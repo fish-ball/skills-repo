@@ -8,12 +8,18 @@ validation, state machine, gates, and immutable event log apply as for the CLI.
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
+import statistics
+import threading
+import time
+from collections import deque
 from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -119,6 +125,112 @@ app = FastAPI(
     version="0.1.0",
     description="需求、计划、UAT、缺陷与追溯的文件化管理台。",
 )
+
+_METRIC_LOCK = threading.Lock()
+_METRICS: deque[dict[str, object]] = deque(maxlen=1000)
+_METRICS_STARTED = time.time()
+
+
+def _record_metric(method: str, path: str, status: int, duration_ms: float) -> None:
+    with _METRIC_LOCK:
+        _METRICS.append(
+            {
+                "method": method,
+                "path": path,
+                "status": status,
+                "duration_ms": round(duration_ms, 2),
+                "at": round(time.time(), 3),
+            }
+        )
+
+
+def _percentile(values: list[float], fraction: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, int(round((len(ordered) - 1) * fraction))))
+    return round(ordered[index], 2)
+
+
+def _metrics_snapshot() -> dict:
+    with _METRIC_LOCK:
+        records = list(_METRICS)
+    groups: dict[str, dict[str, object]] = {}
+    for item in records:
+        key = f"{item['method']} {item['path']}"
+        bucket = groups.setdefault(
+            key, {"method": item["method"], "path": item["path"], "durations": [], "statuses": {}}
+        )
+        durations = bucket["durations"]
+        assert isinstance(durations, list)
+        durations.append(float(item["duration_ms"]))
+        statuses = bucket["statuses"]
+        assert isinstance(statuses, dict)
+        status_key = str(item["status"])
+        statuses[status_key] = int(statuses.get(status_key, 0)) + 1
+    paths = []
+    for bucket in groups.values():
+        durations = bucket["durations"]
+        assert isinstance(durations, list)
+        paths.append(
+            {
+                "method": bucket["method"],
+                "path": bucket["path"],
+                "count": len(durations),
+                "avg_ms": round(statistics.fmean(durations), 2) if durations else 0.0,
+                "p50_ms": _percentile(durations, 0.5),
+                "p95_ms": _percentile(durations, 0.95),
+                "max_ms": round(max(durations), 2) if durations else 0.0,
+                "statuses": bucket["statuses"],
+            }
+        )
+    paths.sort(key=lambda item: (-int(item["count"]), str(item["path"])))
+    return {
+        "started_at": _METRICS_STARTED,
+        "total": len(records),
+        "paths": paths,
+        "recent": records[-20:],
+    }
+
+
+@app.middleware("http")
+async def api_cache_and_metrics(request: Request, call_next):
+    started = time.perf_counter()
+    path = request.url.path
+    response = await call_next(request)
+    if (
+        request.method == "GET"
+        and path.startswith("/api/")
+        and path != "/api/metrics"
+        and response.status_code == 200
+    ):
+        if hasattr(response, "body_iterator"):
+            body = b"".join([chunk async for chunk in response.body_iterator])
+        else:
+            body = getattr(response, "body", None)
+        if body is not None:
+            etag = '"' + hashlib.sha256(body).hexdigest()[:24] + '"'
+            cache_headers = {"ETag": etag, "Cache-Control": "no-cache"}
+            if request.headers.get("if-none-match") in {etag, "*"}:
+                response = Response(status_code=304, headers=cache_headers)
+            else:
+                headers = {**dict(response.headers), **cache_headers}
+                response = Response(
+                    content=body,
+                    status_code=response.status_code,
+                    headers=headers,
+                    media_type=response.media_type,
+                )
+    route = request.scope.get("route")
+    metric_path = str(getattr(route, "path", path))
+    duration_ms = (time.perf_counter() - started) * 1000.0
+    if path != "/api/metrics":
+        _record_metric(request.method, metric_path, response.status_code, duration_ms)
+    return response
+
+
+# Compression wraps the ETag/metrics middleware, so ETags hash the logical JSON body.
+app.add_middleware(GZipMiddleware, minimum_size=800)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -657,6 +769,11 @@ def delete_defect(
 @app.get("/api/validate", response_model=None)
 def validate() -> dict:
     return success(store.validate())
+
+
+@app.get("/api/metrics", response_model=None)
+def metrics() -> dict:
+    return success(_metrics_snapshot())
 
 
 @app.get("/api/git/status", response_model=None)
