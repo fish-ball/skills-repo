@@ -15,10 +15,13 @@ python3 .claude/skills/devops-flow/scripts/devopsctl.py req-new \
   --ac "<验收标准 1>" --ac "<验收标准 2>" --priority P1
 ```
 
-创建后补齐 `requirements/REQ-xxxx-<slug>/` 下的文件：
+创建后补齐 `requirements/REQ-xxxx-<slug>/` 下的内容：
 
-- `requirement.yaml`：`given/when/then`、非目标、风险、开放问题；
-- `requirement.md`：背景、场景、边界、约束、AC 说明。
+- `requirement.yaml`：优先用 `req-update --requirement REQ-xxxx --patch '{...}'` 只提交
+  `acceptance_criteria`、`non_goals`、`risks`、`open_questions` 等变更字段，不必通读/回写整份 YAML；
+- `requirement.md`：直接写文件（背景、场景、边界、约束、AC 说明）。
+
+查看当前状态与下一步用 `brief REQ-xxxx`，不要通读 YAML。
 
 需求被挑选、开始澄清时移入评审中（无门禁）：
 

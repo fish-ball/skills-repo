@@ -38,10 +38,11 @@ DEVOPSCTL=$PWD/../scripts/devopsctl.py DEVOPS_DATA_ROOT=<数据根> DEVOPS_CODE_
 
 | 关注点 | 约定 |
 |---|---|
-| 状态 | 只有数据根一份；服务不缓存、不落自己的库 |
+| 状态 | 只有数据根里的 YAML/Markdown 一份事实源；`generated/index.sqlite` 是 CLI 与服务共享的派生读模型，可随时重建；服务不另建数据库 |
 | 并发 | 写操作经 `devopsctl`，由数据根的跨进程写锁与 CLI 串行；服务内另有单写锁 |
 | 身份 | 写操作绑定平台登录身份（`X-Platform-User-*` + `X-Forwarded-Prefix`），不信任请求体里的 `actor`；直连 `127.0.0.1` 回退为 `human:local`（`DEVOPS_LOCAL_ACTOR` 可覆盖） |
 | 版本漂移 | 服务启动时从 skill 加载 `devopsctl`；服务代码是快照。skill 更新后 `/api/health` 的 `stale` 为真，重跑 `deploy_service.sh` |
+| 读取性能 | 读接口经派生索引按文件 mtime/size 增量刷新，写后下一次读取自动更新；索引不可用时回退直接解析 YAML |
 | 故障隔离 | `install-check` 失败只挡服务启动；数据根不可用时 `/api/health` 返回 `data_unavailable` |
 | 边界 | 一个服务只服务一个数据根；同实例多项目 = 多个数据根 + 多个服务名 |
 

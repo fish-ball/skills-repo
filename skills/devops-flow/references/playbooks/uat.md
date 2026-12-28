@@ -1,6 +1,8 @@
 # UAT：生成、执行、验收报告
 
-1. 读取需求 AC 与 `uat.yaml`；用例应在进入执行前已定义，且每条 AC 至少被一个 `UAT-xxxx` 覆盖（`ac_ids`）。
+1. `brief REQ-xxxx` 看当前状态与待办；需要时按需读需求 AC 与 `uat.yaml`。用例应在进入执行前已定义，
+   且每条 AC 至少被一个 `UAT-xxxx` 覆盖（`ac_ids`）。补/改用例用
+   `uat-update --requirement REQ-xxxx --patch '{"cases": [...]}'`，不要为改一条用例重写整份 YAML。
 2. 用例分两种：
    - `mode: auto`：命令可判定的机械项，只能由 `uat-run` 执行。
    - `mode: human`（默认）：需要人判断。**不涉及界面的由 Agent 执行**：实际把被测行为跑一遍

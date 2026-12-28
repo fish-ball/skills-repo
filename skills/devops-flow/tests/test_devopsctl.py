@@ -1396,5 +1396,136 @@ class VerifyTests(SandboxCase):
         self.assertEqual(0, self.cli("verify", "--data-only")[0])
 
 
+class IndexAndCompactTests(SandboxCase):
+    def test_index_matches_files_and_refreshes_after_writes(self) -> None:
+        rid = self.new_requirement()
+        first = devopsctl.load_repo()
+        self.assertIn(rid, first.requirements)
+        self.assertTrue((self.data / "generated" / "index.sqlite").is_file())
+
+        self.ok(
+            "plan-update", "--requirement", rid,
+            "--patch", json.dumps({"approach": "增量索引"}), "--actor", "agent:tester",
+        )
+        second = devopsctl.load_repo()
+        self.assertEqual("增量索引", second.plans[rid][1]["approach"])
+        # A manual file edit (e.g. another tool) is picked up via file stats too.
+        req_path = self.req_dir(rid) / "requirement.yaml"
+        req = devopsctl.load_yaml(req_path)
+        req["non_goals"] = ["手工写入"]
+        devopsctl.write_yaml(req_path, req)
+        third = devopsctl.load_repo()
+        self.assertEqual(["手工写入"], third.requirements[rid][1]["non_goals"])
+
+        # The index is disposable: delete it and reads still rebuild from files.
+        for suffix in ("", "-wal", "-shm"):
+            path = self.data / "generated" / f"index.sqlite{suffix}"
+            if path.exists():
+                path.unlink()
+        rebuilt = devopsctl.load_repo()
+        self.assertEqual(third.requirements[rid][1], rebuilt.requirements[rid][1])
+        self.assertEqual(
+            {k: v[1] for k, v in third.defects.items()},
+            {k: v[1] for k, v in rebuilt.defects.items()},
+        )
+        self.ok("index-rebuild")
+
+    def test_index_falls_back_when_disabled(self) -> None:
+        rid = self.new_requirement()
+        old = os.environ.get("DEVOPS_INDEX")
+        self.addCleanup(lambda: os.environ.pop("DEVOPS_INDEX", None) if old is None else os.environ.__setitem__("DEVOPS_INDEX", old))
+        os.environ["DEVOPS_INDEX"] = "0"
+        for suffix in ("", "-wal", "-shm"):
+            path = self.data / "generated" / f"index.sqlite{suffix}"
+            if path.exists():
+                path.unlink()
+        repo = devopsctl.load_repo()
+        self.assertIn(rid, repo.requirements)
+        self.assertFalse((self.data / "generated" / "index.sqlite").exists())
+
+    def test_brief_is_compact_and_suggests_next_command(self) -> None:
+        rid = self.new_requirement()
+        out = self.ok("brief", rid)
+        self.assertIn(f"{rid} [draft]", out)
+        self.assertIn(f"transition {rid} --to review", out)
+        self.ok("transition", rid, "--to", "review", "--actor", "agent:claude")
+        out = self.ok("brief", rid)
+        self.assertIn(f"plan-submit --requirement {rid}", out)
+        self.assertIn("plan_gate:", out)
+        payload = json.loads(self.ok("brief", rid, "--json"))
+        self.assertEqual(rid, payload["id"])
+        self.assertEqual("review", payload["status"])
+        self.assertTrue(payload["next"])
+
+    def test_trace_events_limit(self) -> None:
+        rid = self.new_requirement()
+        self.ok("transition", rid, "--to", "review", "--actor", "agent:claude")
+        out = self.ok("trace", rid, "--events", "1")
+        event_lines = [line for line in out.splitlines() if line.strip().startswith("2026-")]
+        self.assertEqual(1, len(event_lines))
+
+    def test_patch_commands_update_selected_fields_only(self) -> None:
+        rid = self.new_requirement()
+        before = devopsctl.load_yaml(self.req_dir(rid) / "requirement.yaml")
+        out = self.ok(
+            "req-update", "--requirement", rid,
+            "--patch", json.dumps({"non_goals": ["不做前端"], "priority": "P0"}),
+            "--actor", "agent:tester",
+        )
+        self.assertIn("non_goals", out)
+        after = devopsctl.load_yaml(self.req_dir(rid) / "requirement.yaml")
+        self.assertEqual(["不做前端"], after["non_goals"])
+        self.assertEqual("P0", after["priority"])
+        self.assertEqual(before["revision"] + 1, after["revision"])
+        self.assertEqual("draft", after["status"])
+
+        code, _out, err = self.cli(
+            "req-update", "--requirement", rid, "--patch", json.dumps({"status": "done"})
+        )
+        self.assertEqual(1, code)
+        self.assertIn("不允许直接修改字段", err)
+
+        tasks = [
+            {
+                "id": "TASK-0001",
+                "title": "实现",
+                "status": "todo",
+                "depends_on": [],
+                "files": ["src/a.py"],
+                "acceptance": ["可用"],
+                "ac_ids": ["AC-1"],
+                "commit": None,
+                "evidence": [],
+            }
+        ]
+        old_stdin = sys.stdin
+        try:
+            sys.stdin = io.StringIO(json.dumps({"approach": "小步实现", "tasks": tasks}))
+            self.ok("plan-update", "--requirement", rid, "--patch-file", "-")
+        finally:
+            sys.stdin = old_stdin
+        plan = devopsctl.load_yaml(self.req_dir(rid) / "plan.yaml")
+        self.assertEqual("小步实现", plan["approach"])
+        self.assertEqual("TASK-0001", plan["tasks"][0]["id"])
+
+        self.ok(
+            "uat-update", "--requirement", rid,
+            "--patch", json.dumps({"cases": [_uat_case("UAT-0001")]}),
+        )
+        uat = devopsctl.load_yaml(self.req_dir(rid) / "uat.yaml")
+        self.assertEqual("UAT-0001", uat["cases"][0]["id"])
+        event_types = {
+            devopsctl.load_yaml(path)["type"]
+            for path in sorted(self.req_dir(rid).glob("events/*.yaml"))
+        }
+        self.assertTrue({"requirement_updated", "plan_updated", "uat_updated"} <= event_types)
+        self.ok("check", "--strict")
+
+    def test_quiet_check_is_one_line_when_clean(self) -> None:
+        self.new_requirement()
+        out = self.ok("check", "--strict", "--quiet")
+        self.assertEqual("OK", out.strip())
+
+
 if __name__ == "__main__":
     unittest.main()

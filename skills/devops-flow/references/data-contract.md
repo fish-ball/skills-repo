@@ -16,7 +16,7 @@
 ├── defects/BUG-xxxx.yaml       # 缺陷；事件在 defects/events/
 ├── adr/ releases/ risks/       # 架构决策、发布说明、风险登记
 ├── meta/archive/               # 退出需求管理的历史条目；ID 仍被占用
-└── generated/                  # 派生索引（不入库）
+└── generated/                  # 派生索引 index.sqlite（不入库；可删除，自动重建）
 ```
 
 ## 配置分层
@@ -128,5 +128,10 @@ refs: {commit: null, task: null, defect: null}
 ## 已知限制
 
 - `yaml.safe_dump` 回写会丢失 YAML 注释；叙述性内容请放 Markdown 或 `notes`。
-- `devopsctl` 需要 PyYAML；Git 钩子使用系统 `python3`。
+- `devopsctl` 需要 PyYAML 与标准库 `sqlite3`；Git 钩子使用系统 `python3`。
+- `generated/index.sqlite` 是从 YAML 生成的读模型，按文件 mtime/size 增量刷新；它损坏、缺失或
+  落后时会自动重建，也可用 `devopsctl index-rebuild` 手动重建。不要手工编辑或备份它。
+- `req-update` / `plan-update` / `uat-update` 只接受允许的字段 patch（需求内容、计划任务、
+  UAT 用例定义），自动维护 `updated_at` / `revision` 并追加 `*_updated` 事件；状态与结果字段仍走
+  专用门禁命令。
 - 数据根的 Git 仓库没有远端；备份靠管理台归档（见 `service.md`）或外部手段。

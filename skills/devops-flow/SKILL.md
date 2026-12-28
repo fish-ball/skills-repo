@@ -1,19 +1,14 @@
 ---
 name: devops-flow
-description: >-
-  文件化的交付流程：需求 → 计划 → 任务 → UAT → 缺陷 → 发布，全程可追溯、人工把关。
-  凡是要新建或修改需求、写实施计划、开始或结束一段业务代码实现、执行或记录 UAT、
-  记录缺陷、准备提交、查看看板与追溯链，先加载本 skill，用 scripts/devopsctl.py 操作，
-  不要手改数据文件。用户提到 REQ-xxxx / TASK-xxxx / UAT-xxxx / BUG-xxxx、「需求」「计划」
-  「验收」「缺陷」「签收」「发布」「看板」时都必须使用；即使没提这些词，只要在做业务功能改动，
-  也先用它确认是否已有需求、处于哪个状态。
+description: 文件化的交付流程：需求 → 计划 → 任务 → UAT → 缺陷 → 发布，全程可追溯、人工把关。 凡是要新建或修改需求、写实施计划、开始或结束一段业务代码实现、执行或记录 UAT、 记录缺陷、准备提交、查看看板与追溯链，先加载本 skill，用 scripts/devopsctl.py 操作， 不要手改数据文件。用户提到 REQ-xxxx / TASK-xxxx / UAT-xxxx / BUG-xxxx、「需求」「计划」 「验收」「缺陷」「签收」「发布」「看板」时都必须使用；即使没提这些词，只要在做业务功能改动， 也先用它确认是否已有需求、处于哪个状态。
 ---
 
 # devops-flow
 
 一套不依赖具体项目的交付流程：需求、计划、任务、UAT、缺陷、事件都是数据根里的
-YAML/Markdown 文件，`devopsctl` 负责校验、门禁、事件与提交。计划评审、UAT 通过、验收签收、
-缺陷关闭与「不修复」只能由 human 执行。
+YAML/Markdown 文件（唯一事实源），`devopsctl` 负责校验、门禁、事件与提交。数据根
+`generated/index.sqlite` 只是可丢弃、可重建的派生读模型，用来加速查询，不是事实源。
+计划评审、UAT 通过、验收签收、缺陷关闭与「不修复」只能由 human 执行。
 
 ## 制品契约
 
@@ -21,6 +16,7 @@ YAML/Markdown 文件，`devopsctl` 负责校验、门禁、事件与提交。计
 |---|---|---|
 | 方法（CLI、模板、schema、流程文档、可选管理台） | 本 skill 目录 | 是（随 skill 分发） |
 | 数据（需求、计划、UAT、缺陷、事件） | 数据根，代码仓库之外 | 否，数据根自带 Git 仓库 |
+| 派生读模型 | 数据根 `generated/index.sqlite` | 否，gitignore；可随时 `index-rebuild` 重建 |
 | 项目配置（scope、路径分类、验证命令、元工程边界） | 数据根 `config.yaml` | 否 |
 | 数据根位置 | 代码仓库的本地 `git config devops.dataRoot` | 否 |
 | 提交钩子 | `git rev-parse --git-path hooks` | 否，由 `install-hooks` 生成 |
@@ -118,16 +114,32 @@ Refs: REQ-xxxx, TASK-xxxx
 需要计划时用 Plan 模式，产物放 `references/meta/plans/PLAN-xxxx.md`。
 哪些模块 / slug / epic 算元工程由数据根 `config.yaml` 的 `meta` 决定。
 
-## 检查
+## 检查与紧凑查询
 
 ```bash
-python3 .claude/skills/devops-flow/scripts/devopsctl.py check --strict   # 提交前必须通过
-python3 .claude/skills/devops-flow/scripts/devopsctl.py verify           # 数据校验 + 项目验证命令
-python3 .claude/skills/devops-flow/scripts/devopsctl.py board
-python3 .claude/skills/devops-flow/scripts/devopsctl.py trace REQ-xxxx
+python3 .claude/skills/devops-flow/scripts/devopsctl.py check --strict --quiet  # 提交前必须通过；--quiet 只出问题/OK
+python3 .claude/skills/devops-flow/scripts/devopsctl.py verify                 # 数据校验 + 项目验证命令
+python3 .claude/skills/devops-flow/scripts/devopsctl.py board --json
+python3 .claude/skills/devops-flow/scripts/devopsctl.py brief REQ-xxxx         # 状态/门禁缺口/下一步命令，默认 5 条事件
+python3 .claude/skills/devops-flow/scripts/devopsctl.py brief REQ-xxxx --json
+python3 .claude/skills/devops-flow/scripts/devopsctl.py trace REQ-xxxx --events 5
+python3 .claude/skills/devops-flow/scripts/devopsctl.py index-rebuild          # 重建派生索引（一般不需要）
 ```
 
 不要为了让检查通过而改状态或放宽校验。
+
+## 少读少写的约定
+
+- 先跑 `brief REQ-xxxx`（或 `brief BUG-xxxx`）拿到状态、门禁缺口和下一步命令；不要为了看状态
+  反复 `trace` 或通读 `plan.yaml` / `uat.yaml`。`trace --events N` 可限制事件条数。
+- 改 YAML 时优先只提交变更字段，不要先读整份文件再整份回写：
+  - `req-update --requirement REQ-xxxx --patch '{"non_goals": [...], "acceptance_criteria": [...]}'`
+  - `plan-update --requirement REQ-xxxx --patch '{"approach": "...", "tasks": [...]}'`
+  - `uat-update --requirement REQ-xxxx --patch '{"cases": [...]}'`
+  - `--patch` 支持 JSON 字符串、`@文件`、`-`（标准输入）；也可用 `--patch-file`。
+  - 状态、评审、签收、结果仍走专用命令（`transition`、`plan-submit`/`plan-review`、
+    `task-set`、`uat-result`、`signoff` 等），patch 命令会拒绝这些受保护字段。
+- 叙述文档 `requirement.md` / `plan.md` 直接在需要创作或修订时编写；日常状态查询不读它们。
 
 ## 可选：Web 管理台
 

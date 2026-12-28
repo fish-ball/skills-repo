@@ -20,8 +20,9 @@ open → triaged → in_progress → fixed → closed
 
 规则：
 
-- 只能走表里的流转。某条缺陷现在能做什么、缺什么，看 `devopsctl trace BUG-xxxx`
-  或管理台的缺陷详情页（两者的口径都来自 `devopsctl.DEFECT_STATES` / `DEFECT_ACTIONS`）。
+- 只能走表里的流转。某条缺陷现在能做什么、缺什么，看 `devopsctl brief BUG-xxxx --json`
+  （或 `trace BUG-xxxx` / 管理台缺陷详情页；口径都来自 `devopsctl.DEFECT_STATES` /
+  `DEFECT_ACTIONS`）。
 - 关闭（`closed`）与不修复（`wontfix`）只能由 human 执行：关闭要写验证结论，不修复要写原因。
 - 标记已修复必须带修复 commit；重开要说明原因。
 - S1/S2 未关闭会阻塞需求验收。不要自行关闭缺陷。

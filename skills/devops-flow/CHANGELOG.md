@@ -4,6 +4,22 @@
 
 ## Unreleased
 
+### 派生 SQLite 读模型、紧凑查询与 YAML patch 写命令
+
+- 新增派生读模型 `数据根/generated/index.sqlite`（SQLite，git 忽略、可丢弃、可重建）：
+  `load_repo` 先按文件 mtime/size 增量刷新索引再读取，索引损坏/缺失自动重建，SDK 仅用标准库
+  `sqlite3`；`devopsctl index-rebuild` 可手动重建，`DEVOPS_INDEX=0` 可禁用回退文件解析。
+- 配置解析按文件 stat 缓存，`check --strict` 不再反复解析 `config.yaml`；`check` / `validate`
+  新增 `--quiet` 只输出错误与汇总（无误输出 `OK`）。
+- 新增紧凑查询：`brief REQ-xxxx|BUG-xxxx [--json] [--events N]` 输出状态、门禁缺口、下一步命令
+  与最近事件；`trace --events N` 限制事件条数；`board --json` 输出精简 JSON。
+- 新增结构化写命令 `req-update` / `plan-update` / `uat-update`：以 JSON patch（`--patch` 支持
+  字符串、`@file`、`-`；或 `--patch-file`）只更新允许字段，自动维护 `updated_at` / `revision`
+  并追加 `*_updated` 事件；拒绝状态/评审/签收/结果等受保护字段。
+- 管理台重复读接口因共享索引从约 1.5s/请求降到数十毫秒；服务与 CLI 在写后自动看到最新数据。
+- `SKILL.md`、`references/data-contract.md`、playbooks、`references/service.md` 同步；自测
+  CLI 85 项、服务 48 项全部通过。
+
 ### 不涉及界面的验收用例由 Agent 执行并出验收报告
 
 - `mode: human` 的用例不再一律由 human 亲自执行：不涉及界面的由 Agent 实际跑一遍（真实调用、

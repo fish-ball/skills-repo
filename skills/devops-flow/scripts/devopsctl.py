@@ -34,6 +34,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -113,6 +114,10 @@ WRITE_COMMANDS = {
     "defect-delete",
     "defect-migrate",
     "land",
+    "req-update",
+    "plan-update",
+    "uat-update",
+    "index-rebuild",
 }
 
 REQ_STATUSES = {
@@ -408,8 +413,9 @@ def resolve_roots(*, refresh: bool = False) -> Roots:
 
 def reset_roots() -> None:
     """Forget the cached roots (tests, or after `init` changed the config)."""
-    global _ROOTS
+    global _ROOTS, _CONFIG_CACHE
     _ROOTS = None
+    _CONFIG_CACHE = None
 
 
 def code_root() -> Path:
@@ -503,9 +509,36 @@ def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]
     return merged
 
 
+_CONFIG_CACHE: tuple[tuple[Any, ...], dict[str, Any], dict[str, Any]] | None = None
+
+
+def _cached_config_parts() -> tuple[dict[str, Any], dict[str, Any]]:
+    """Parse the two config files only when their on-disk stats change."""
+    global _CONFIG_CACHE
+    project_path = project_config_path()
+    try:
+        default_stat = DEFAULTS_CONFIG_PATH.stat()
+        default_key: tuple[int, int] | None = (default_stat.st_mtime_ns, default_stat.st_size)
+    except OSError:
+        default_key = None
+    try:
+        project_stat = project_path.stat()
+        project_key: tuple[int, int] | None = (project_stat.st_mtime_ns, project_stat.st_size)
+    except OSError:
+        project_key = None
+    key = (str(DEFAULTS_CONFIG_PATH), default_key, str(project_path), project_key)
+    if _CONFIG_CACHE is not None and _CONFIG_CACHE[0] == key:
+        return _CONFIG_CACHE[1], _CONFIG_CACHE[2]
+    defaults = load_yaml(DEFAULTS_CONFIG_PATH)
+    project = load_yaml(project_path)
+    _CONFIG_CACHE = (key, defaults, project)
+    return defaults, project
+
+
 def load_config() -> dict[str, Any]:
     """Method defaults shipped with the skill, overridden by the project config."""
-    return deep_merge(load_yaml(DEFAULTS_CONFIG_PATH), load_yaml(project_config_path()))
+    defaults, project = _cached_config_parts()
+    return deep_merge(defaults, project)
 
 
 def documents_config() -> dict[str, Any]:
@@ -764,7 +797,32 @@ class Repo:
         return {str(data.get("id")) for _, data in self.events if data.get("id")}
 
 
-def load_repo() -> Repo:
+# --------------------------------------------------------------- read index
+# The YAML/Markdown files remain the single source of truth. ``generated/index.sqlite``
+# is a disposable read model: it is rebuilt/incrementally refreshed from file
+# stats on read, and deleting it is always safe.
+INDEX_SCHEMA_VERSION = 1
+INDEX_REL_PATH = Path("generated") / "index.sqlite"
+INDEX_KIND_ORDER = {
+    "requirement": 0,
+    "plan": 1,
+    "uat": 2,
+    "req_event": 3,
+    "defect": 4,
+    "defect_event": 5,
+}
+
+
+def index_path() -> Path:
+    return data_root() / INDEX_REL_PATH
+
+
+def _index_enabled() -> bool:
+    value = os.environ.get("DEVOPS_INDEX", "1").strip().lower()
+    return value not in {"0", "off", "false", "no"}
+
+
+def _load_repo_from_files() -> Repo:
     repo = Repo()
 
     if requirements_dir().is_dir():
@@ -807,6 +865,290 @@ def load_repo() -> Repo:
                 repo.events.append((event_path, load_yaml(event_path)))
 
     return repo
+
+
+def _scan_source_files(root: Path) -> list[tuple[str, str]]:
+    """Repo-relevant YAML files with their kind, in stable order."""
+    found: list[tuple[str, str]] = []
+
+    def add(path: Path, kind: str) -> None:
+        found.append((path.relative_to(root).as_posix(), kind))
+
+    req_root = root / "requirements"
+    if req_root.is_dir():
+        for req_dir in sorted(p for p in req_root.iterdir() if p.is_dir()):
+            req_path = req_dir / "requirement.yaml"
+            if not req_path.is_file():
+                continue
+            add(req_path, "requirement")
+            plan_path = req_dir / "plan.yaml"
+            if plan_path.is_file():
+                add(plan_path, "plan")
+            uat_path = req_dir / "uat.yaml"
+            if uat_path.is_file():
+                add(uat_path, "uat")
+            events_dir = req_dir / "events"
+            if events_dir.is_dir():
+                for event_path in sorted(events_dir.glob("*.yaml")):
+                    add(event_path, "req_event")
+    defect_root = root / "defects"
+    if defect_root.is_dir():
+        for defect_path in sorted(defect_root.glob("BUG-*.yaml")):
+            add(defect_path, "defect")
+        defect_events = defect_root / "events"
+        if defect_events.is_dir():
+            for event_path in sorted(defect_events.glob("*.yaml")):
+                add(event_path, "defect_event")
+    return found
+
+
+def _file_stats(root: Path, rels: list[str]) -> dict[str, tuple[int, int]]:
+    stats: dict[str, tuple[int, int]] = {}
+    for rel in rels:
+        try:
+            st = (root / rel).stat()
+        except OSError:
+            continue
+        stats[rel] = (st.st_mtime_ns, st.st_size)
+    return stats
+
+
+def _connect_index(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path, timeout=10.0)
+    con.execute("PRAGMA busy_timeout=10000")
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
+    return con
+
+
+def _ensure_index_schema(con: sqlite3.Connection) -> bool:
+    con.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS requirements (
+            id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, payload TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS plans (
+            requirement_id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, payload TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS uats (
+            requirement_id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, payload TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS defects (
+            id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, payload TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS events (
+            path TEXT PRIMARY KEY, id TEXT, entity TEXT, payload TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_events_entity ON events(entity);
+        CREATE TABLE IF NOT EXISTS files (
+            path TEXT PRIMARY KEY, mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL
+        );
+        """
+    )
+    row = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    return bool(row and row[0] == str(INDEX_SCHEMA_VERSION))
+
+
+def _dump_payload(data: dict[str, Any]) -> str:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def _req_dir_name(rel: str) -> str:
+    return Path(rel).parts[1]
+
+
+def _store_parsed(
+    con: sqlite3.Connection,
+    rel: str,
+    kind: str,
+    data: dict[str, Any],
+    rid_by_dir: dict[str, str],
+) -> None:
+    if kind == "requirement":
+        rid = str(data.get("id") or "").strip()
+        if not rid:
+            rid = _req_dir_name(rel).split("-", 1)[0]
+        con.execute("DELETE FROM requirements WHERE id=? OR path=?", (rid, rel))
+        con.execute(
+            "INSERT INTO requirements(id, path, payload) VALUES (?, ?, ?)",
+            (rid, rel, _dump_payload(data)),
+        )
+        rid_by_dir[_req_dir_name(rel)] = rid
+    elif kind in {"plan", "uat"}:
+        dirname = _req_dir_name(rel)
+        rid = rid_by_dir.get(dirname) or str(data.get("requirement_id") or "").strip()
+        if not rid:
+            rid = dirname.split("-", 1)[0]
+        table = "plans" if kind == "plan" else "uats"
+        con.execute(f"DELETE FROM {table} WHERE requirement_id=? OR path=?", (rid, rel))
+        con.execute(
+            f"INSERT INTO {table}(requirement_id, path, payload) VALUES (?, ?, ?)",
+            (rid, rel, _dump_payload(data)),
+        )
+    elif kind == "defect":
+        did = str(data.get("id") or Path(rel).stem).strip()
+        con.execute("DELETE FROM defects WHERE id=? OR path=?", (did, rel))
+        con.execute(
+            "INSERT INTO defects(id, path, payload) VALUES (?, ?, ?)",
+            (did, rel, _dump_payload(data)),
+        )
+    elif kind in {"req_event", "defect_event"}:
+        con.execute("DELETE FROM events WHERE path=?", (rel,))
+        con.execute(
+            "INSERT INTO events(path, id, entity, payload) VALUES (?, ?, ?, ?)",
+            (
+                rel,
+                str(data.get("id")) if data.get("id") is not None else None,
+                str(data.get("entity")) if data.get("entity") is not None else None,
+                _dump_payload(data),
+            ),
+        )
+    else:  # pragma: no cover - defensive
+        raise DevopsError(f"未知索引文件类型: {kind}")
+
+
+def _delete_paths(con: sqlite3.Connection, rels: set[str]) -> None:
+    for rel in rels:
+        for table in ("requirements", "plans", "uats", "defects", "events"):
+            con.execute(f"DELETE FROM {table} WHERE path=?", (rel,))
+
+
+def _rebuild_index(con: sqlite3.Connection, root: Path, scanned: list[tuple[str, str]]) -> Repo:
+    stats = _file_stats(root, [rel for rel, _ in scanned])
+    kinds = {rel: kind for rel, kind in scanned}
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        for table in ("requirements", "plans", "uats", "defects", "events", "files", "meta"):
+            con.execute(f"DELETE FROM {table}")
+        rid_by_dir = {row[0]: row[1] for row in con.execute("SELECT path, id FROM requirements")}
+        for rel, kind in sorted(scanned, key=lambda item: (INDEX_KIND_ORDER.get(item[1], 99), item[0])):
+            data = load_yaml(root / rel)
+            try:
+                _store_parsed(con, rel, kind, data, rid_by_dir)
+            except sqlite3.IntegrityError as exc:
+                raise DevopsError(f"数据重复或索引写入失败: {exc}") from exc
+        con.executemany(
+            "INSERT INTO files(path, mtime_ns, size) VALUES (?, ?, ?)",
+            [(rel, st[0], st[1]) for rel, st in stats.items()],
+        )
+        con.execute(
+            "INSERT INTO meta(key, value) VALUES ('schema_version', ?)",
+            (str(INDEX_SCHEMA_VERSION),),
+        )
+        con.execute(
+            "INSERT INTO meta(key, value) VALUES ('built_at', ?)", (now_iso(),)
+        )
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    return _repo_from_index(con, root, kinds)
+
+
+def _refresh_index(con: sqlite3.Connection, root: Path, scanned: list[tuple[str, str]]) -> Repo | None:
+    kinds = {rel: kind for rel, kind in scanned}
+    current = _file_stats(root, list(kinds))
+    stored = {
+        row[0]: (row[1], row[2])
+        for row in con.execute("SELECT path, mtime_ns, size FROM files")
+    }
+    changed = {rel for rel, st in current.items() if stored.get(rel) != st}
+    removed = set(stored) - set(current)
+    if not changed and not removed:
+        return _repo_from_index(con, root, kinds)
+
+    # A changed requirement.yaml may change the id that owns its plan/uat.
+    changed_dirs = {
+        Path(rel).parent for rel in changed if kinds.get(rel) == "requirement"
+    }
+    for rel, kind in scanned:
+        if rel not in changed and kind in {"plan", "uat"} and Path(rel).parent in changed_dirs:
+            changed.add(rel)
+
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        _delete_paths(con, changed | removed)
+        for rel in changed | removed:
+            con.execute("DELETE FROM files WHERE path=?", (rel,))
+        rid_by_dir = {
+            Path(row[0]).parent.name: row[1]
+            for row in con.execute("SELECT path, id FROM requirements")
+        }
+        for rel in sorted(changed, key=lambda item: (INDEX_KIND_ORDER.get(kinds.get(item, ""), 99), item)):
+            kind = kinds.get(rel)
+            if kind is None:
+                continue
+            data = load_yaml(root / rel)
+            try:
+                _store_parsed(con, rel, kind, data, rid_by_dir)
+            except sqlite3.IntegrityError as exc:
+                raise DevopsError(f"数据重复或索引写入失败: {exc}") from exc
+        con.executemany(
+            "INSERT INTO files(path, mtime_ns, size) VALUES (?, ?, ?)",
+            [(rel, current[rel][0], current[rel][1]) for rel in changed if rel in current],
+        )
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    return _repo_from_index(con, root, kinds)
+
+
+def _repo_from_index(con: sqlite3.Connection, root: Path, kinds: dict[str, str]) -> Repo:
+    repo = Repo()
+    for rid, rel, payload in con.execute(
+        "SELECT id, path, payload FROM requirements ORDER BY id"
+    ):
+        repo.requirements[rid] = (root / rel, json.loads(payload))
+    for rid, rel, payload in con.execute(
+        "SELECT requirement_id, path, payload FROM plans ORDER BY requirement_id"
+    ):
+        repo.plans[rid] = (root / rel, json.loads(payload))
+    for rid, rel, payload in con.execute(
+        "SELECT requirement_id, path, payload FROM uats ORDER BY requirement_id"
+    ):
+        repo.uats[rid] = (root / rel, json.loads(payload))
+    for did, rel, payload in con.execute(
+        "SELECT id, path, payload FROM defects ORDER BY id"
+    ):
+        repo.defects[did] = (root / rel, json.loads(payload))
+    for rel, payload in con.execute("SELECT path, payload FROM events ORDER BY path"):
+        repo.events.append((root / rel, json.loads(payload)))
+    return repo
+
+
+def _load_repo_from_index() -> Repo:
+    root = data_root()
+    scanned = _scan_source_files(root)
+    con = _connect_index(index_path())
+    try:
+        if not _ensure_index_schema(con):
+            return _rebuild_index(con, root, scanned)
+        refreshed = _refresh_index(con, root, scanned)
+        if refreshed is not None:
+            return refreshed
+        return _repo_from_index(con, root, dict(scanned))
+    finally:
+        con.close()
+
+
+def load_repo() -> Repo:
+    if not _index_enabled():
+        return _load_repo_from_files()
+    try:
+        return _load_repo_from_index()
+    except sqlite3.Error:
+        # A corrupt or concurrently locked index is disposable: rebuild once,
+        # then fall back to direct parsing if SQLite is still unavailable.
+        with contextlib.suppress(OSError):
+            for suffix in ("", "-wal", "-shm"):
+                Path(str(index_path()) + suffix).unlink()
+        try:
+            return _load_repo_from_index()
+        except sqlite3.Error:
+            return _load_repo_from_files()
 
 
 class Validator:
@@ -1851,7 +2193,19 @@ def _save_defect(repo: Repo, did: str, data: dict[str, Any]) -> None:
 
 
 # -------------------------------------------------------------------- reporting
-def print_issues(errors: list[str], warnings: list[str]) -> None:
+def print_issues(errors: list[str], warnings: list[str], *, quiet: bool = False) -> None:
+    if quiet:
+        for warning in warnings:
+            print(f"警告: {warning}")
+        for error in errors:
+            print(f"错误: {error}")
+        if errors:
+            print(f"汇总: {len(errors)} 个错误，{len(warnings)} 个警告。")
+        elif warnings:
+            print(f"OK（{len(warnings)} 个警告）")
+        else:
+            print("OK")
+        return
     for warning in warnings:
         print(f"警告: {warning}")
     for error in errors:
@@ -1862,7 +2216,7 @@ def print_issues(errors: list[str], warnings: list[str]) -> None:
         print(f"汇总: {len(errors)} 个错误，{len(warnings)} 个警告。")
 
 
-def run_validation(*, strict: bool) -> int:
+def run_validation(*, strict: bool, quiet: bool = False) -> int:
     try:
         repo = load_repo()
     except DevopsError as exc:
@@ -1870,17 +2224,43 @@ def run_validation(*, strict: bool) -> int:
         return 1
     validator = Validator(repo, strict=strict)
     validator.run()
-    print_issues(validator.errors, validator.warnings + validator.legacy_warnings)
+    warnings = validator.warnings + validator.legacy_warnings
+    print_issues(validator.errors, warnings, quiet=quiet)
     if validator.errors:
         return 1
-    if strict and validator.warnings:
+    if strict and warnings:
         return 1
     return 0
 
 
-def command_board() -> int:
+def command_board(args: argparse.Namespace | None = None) -> int:
     repo = load_repo()
     columns = (load_config().get("board") or {}).get("columns") or []
+    if args is not None and getattr(args, "json", False):
+        payload = {"columns": [], "total": len(repo.requirements)}
+        for column in columns:
+            if not isinstance(column, dict):
+                continue
+            statuses = {str(item) for item in (column.get("statuses") or [])}
+            items = [
+                {
+                    "id": rid,
+                    "title": req.get("title"),
+                    "status": req.get("status"),
+                    "priority": req.get("priority"),
+                }
+                for rid, (_, req) in sorted(repo.requirements.items())
+                if req.get("status") in statuses
+            ]
+            payload["columns"].append(
+                {
+                    "key": column.get("key"),
+                    "title": column.get("title"),
+                    "items": items,
+                }
+            )
+        print(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        return 0
     print("DevOps Board")
     print("=" * 60)
     for column in columns:
@@ -1899,7 +2279,15 @@ def command_board() -> int:
     return 0
 
 
-def command_trace(entity: str, as_json: bool = False) -> int:
+def _limit_events(events: list[dict[str, Any]], limit: int | None) -> list[dict[str, Any]]:
+    if limit is None:
+        return events
+    if limit <= 0:
+        return []
+    return events[-limit:]
+
+
+def command_trace(entity: str, as_json: bool = False, event_limit: int | None = None) -> int:
     repo = load_repo()
     if entity.startswith("REQ-"):
         if entity not in repo.requirements:
@@ -1911,9 +2299,10 @@ def command_trace(entity: str, as_json: bool = False) -> int:
         defects = [
             d for _, (_, d) in repo.defects.items() if d.get("requirement_id") == entity
         ]
-        events = [
+        all_events = [
             e for _, e in repo.events if e.get("entity") == entity
         ]
+        events = _limit_events(all_events, event_limit)
         if as_json:
             print(
                 json.dumps(
@@ -1949,7 +2338,8 @@ def command_trace(entity: str, as_json: bool = False) -> int:
         signoff = uat.get("signoff") or {}
         print(f"  signoff: {signoff.get('decision') or '-'} by {signoff.get('by') or '-'}")
         print(f"  defects: {', '.join(d.get('id', '?') for d in defects) or '-'}")
-        print("  events:")
+        suffix = "" if event_limit is None else f"（显示 {len(events)}/{len(all_events)} 条，--events 可调整）"
+        print(f"  events{suffix}:")
         for event in events:
             print(
                 f"    {event.get('at')} {event.get('id')} {event.get('type')}"
@@ -1990,6 +2380,397 @@ def command_trace(entity: str, as_json: bool = False) -> int:
 
 
 # ---------------------------------------------------------------------- commands
+def _documents_changed_since_review(
+    req: dict[str, Any], plan: dict[str, Any], doc_state: dict[str, Any]
+) -> bool | None:
+    recorded: dict[str, Any] | None = None
+    approval = req.get("approval")
+    review = plan.get("review")
+    if isinstance(approval, dict) and approval.get("plan_sha256"):
+        recorded = approval
+    elif isinstance(review, dict) and review.get("plan_sha256"):
+        recorded = review
+    if not recorded:
+        return None
+    return any(recorded.get(key) != doc_state.get(key) for key in HASH_FIELDS)
+
+
+def _brief_requirement(repo: Repo, rid: str, event_limit: int) -> dict[str, Any]:
+    req_path, req = repo.requirements[rid]
+    plan = repo.plans.get(rid, (None, {}))[1]
+    uat = repo.uats.get(rid, (None, {}))[1]
+    req_dir = req_path.parent
+    status = str(req.get("status") or "")
+    tasks = [t for t in (plan.get("tasks") or []) if isinstance(t, dict)]
+    cases = [c for c in (uat.get("cases") or []) if isinstance(c, dict)]
+    must = [c for c in cases if c.get("priority") == "must"]
+    unfinished = [
+        {"id": t.get("id"), "status": t.get("status"), "title": t.get("title")}
+        for t in tasks
+        if t.get("status") != "done"
+    ]
+    pending_must = [
+        {"id": c.get("id"), "status": c.get("status"), "mode": case_mode(c)}
+        for c in must
+        if c.get("status") != "passed"
+    ]
+    auto_pending = [
+        str(c.get("id"))
+        for c in cases
+        if case_mode(c) == "auto" and c.get("status") in {"not_run", "failed"}
+    ]
+    executed_pending = [
+        str(c.get("id")) for c in cases if c.get("status") == "executed"
+    ]
+    open_defects = [
+        {
+            "id": did,
+            "severity": d.get("severity"),
+            "status": d.get("status"),
+            "title": d.get("title"),
+        }
+        for did, (_, d) in sorted(repo.defects.items())
+        if d.get("requirement_id") == rid
+        and d.get("status") not in {"closed", "wontfix"}
+        and not d.get("deleted_at")
+    ]
+    doc_state = document_state(req_dir, req, uat)
+    review = plan.get("review") if isinstance(plan.get("review"), dict) else {}
+    plan_gate_errors: list[str] = []
+    next_steps: list[str] = []
+    if status == "draft":
+        next_steps.append(f"transition {rid} --to review --actor agent:claude")
+    elif status == "review":
+        if plan.get("status") == "review" and review.get("status") == "pending":
+            next_steps.append(
+                f"plan-review --requirement {rid} --decision approved "
+                "--actor human:<name> --comment \"<评审意见>\""
+            )
+        else:
+            gate_errors, _ = _plan_submit_errors(req_dir, req, plan, uat)
+            plan_gate_errors = gate_errors
+            next_steps.append(f"plan-submit --requirement {rid} --actor agent:claude")
+    elif status == "in_progress":
+        if unfinished:
+            first = unfinished[0]
+            next_steps.append(
+                f"task-set --requirement {rid} --task {first['id']} "
+                "--status done --commit <sha> --actor agent:claude"
+            )
+            if len(unfinished) > 1:
+                next_steps.append(f"其余未完成任务: {', '.join(str(t['id']) for t in unfinished[1:])}")
+        else:
+            next_steps.append(f"transition {rid} --to acceptance --actor agent:claude")
+    elif status == "acceptance":
+        if auto_pending:
+            next_steps.append(f"uat-run --requirement {rid} --actor agent:claude")
+        signoff = uat.get("signoff") if isinstance(uat.get("signoff"), dict) else {}
+        if pending_must:
+            for item in pending_must:
+                if item["mode"] == "auto":
+                    continue
+                next_steps.append(
+                    f"执行/编写验收报告后由 human 记录: uat-result --requirement {rid} "
+                    f"--case {item['id']} --status passed --actor human:<name>"
+                )
+            if executed_pending:
+                next_steps.append(
+                    f"human 审查报告并确认 executed 用例: {', '.join(executed_pending)}"
+                )
+        elif signoff.get("decision") != "accepted":
+            next_steps.append(
+                f"signoff --requirement {rid} --decision accepted --actor human:<name> --comment \"<结论>\""
+            )
+        else:
+            next_steps.append(f"transition {rid} --to done --actor human:<name>")
+    elif status == "done":
+        if not req.get("landed"):
+            next_steps.append(f"land --requirement {rid} --commit <sha> --tag <tag> --actor agent:claude")
+        else:
+            next_steps.append("已完成；无需操作")
+    elif status == "abandoned":
+        next_steps.append(f"transition {rid} --to draft --actor human:<name> --reason \"<原因>\"")
+    events = [
+        {
+            "at": e.get("at"),
+            "type": e.get("type"),
+            "from": e.get("from"),
+            "to": e.get("to"),
+            "note": e.get("note"),
+        }
+        for _, e in repo.events
+        if e.get("entity") == rid
+    ]
+    return {
+        "id": rid,
+        "title": req.get("title"),
+        "status": status,
+        "priority": req.get("priority"),
+        "goal": req.get("goal"),
+        "plan": {
+            "status": plan.get("status"),
+            "review": review.get("status"),
+            "review_comment": review.get("comment"),
+            "tasks_total": len(tasks),
+            "tasks_done": sum(1 for t in tasks if t.get("status") == "done"),
+            "unfinished": unfinished,
+        },
+        "uat": {
+            "status": uat.get("status"),
+            "total": len(cases),
+            "must_total": len(must),
+            "must_passed": sum(1 for c in must if c.get("status") == "passed"),
+            "pending_must": pending_must,
+            "executed_pending": executed_pending,
+        },
+        "defects_open": open_defects,
+        "documents": {
+            "requirement_present": bool(doc_state.get("requirement_text")),
+            "plan_present": bool(doc_state.get("plan_text")),
+            "changed_since_review": _documents_changed_since_review(req, plan, doc_state),
+        },
+        "plan_gate_errors": plan_gate_errors,
+        "next": next_steps,
+        "events": _limit_events(events, event_limit),
+    }
+
+
+def command_brief(args: argparse.Namespace) -> int:
+    repo = load_repo()
+    entity = args.entity
+    if entity.startswith("REQ-"):
+        if entity not in repo.requirements:
+            raise DevopsError(f"需求不存在: {entity}")
+        data = _brief_requirement(repo, entity, args.events)
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+            return 0
+        plan_info = data["plan"]
+        uat_info = data["uat"]
+        print(f"{data['id']} [{data['status']}] {data['title']}")
+        print(f"goal: {data['goal']}")
+        print(
+            f"plan: {plan_info['status'] or '-'}"
+            f" / review={plan_info['review'] or '-'}"
+            f" / tasks {plan_info['tasks_done']}/{plan_info['tasks_total']}"
+        )
+        if plan_info["unfinished"]:
+            for task in plan_info["unfinished"]:
+                print(f"  task {task['id']} [{task['status']}] {task['title']}")
+        print(
+            f"uat: {uat_info['status'] or '-'}"
+            f" / must {uat_info['must_passed']}/{uat_info['must_total']}"
+        )
+        if uat_info["pending_must"]:
+            print(
+                "  pending: "
+                + ", ".join(
+                    f"{item['id']}[{item['status']}]" for item in uat_info["pending_must"]
+                )
+            )
+        if data["defects_open"]:
+            print(
+                "defects: "
+                + ", ".join(
+                    f"{d['id']}[{d['severity']}/{d['status']}]" for d in data["defects_open"]
+                )
+            )
+        else:
+            print("defects: -")
+        print(
+            "documents:"
+            f" requirement={'ok' if data['documents']['requirement_present'] else 'missing'}"
+            f" plan={'ok' if data['documents']['plan_present'] else 'missing'}"
+            f" changed_since_review={data['documents']['changed_since_review']}"
+        )
+        if data["plan_gate_errors"]:
+            print("plan_gate:")
+            for error in data["plan_gate_errors"]:
+                print(f"  - {error}")
+        if data["next"]:
+            print("next:")
+            for step in data["next"]:
+                print(f"  {step}")
+        if data["events"]:
+            print(f"events (last {len(data['events'])}):")
+            for event in data["events"]:
+                print(
+                    f"  {event['at']} {event['type']}"
+                    f" {event['from'] or '-'} -> {event['to'] or '-'}"
+                )
+        return 0
+    if entity.startswith("BUG-"):
+        if entity not in repo.defects:
+            raise DevopsError(f"缺陷不存在: {entity}")
+        defect = repo.defects[entity][1]
+        status = str(defect.get("status") or "")
+        state = defect_state(status)
+        events = [
+            {"at": e.get("at"), "type": e.get("type"), "note": e.get("note")}
+            for _, e in repo.events
+            if e.get("entity") == entity
+        ]
+        data = {
+            "id": entity,
+            "title": defect.get("title"),
+            "status": status,
+            "severity": defect.get("severity"),
+            "priority": defect.get("priority"),
+            "requirement_id": defect.get("requirement_id"),
+            "uat_case_id": defect.get("uat_case_id"),
+            "deleted": bool(defect.get("deleted_at")),
+            "next": state.get("next"),
+            "owner": state.get("owner"),
+            "actions": defect_actions(status) if not defect.get("deleted_at") else [],
+            "events": _limit_events(events, args.events),
+        }
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+            return 0
+        print(f"{entity} [{status}] {data['title']}")
+        print(f"severity: {data['severity']}  priority: {data['priority']}")
+        print(f"requirement: {data['requirement_id']}  uat: {data['uat_case_id']}")
+        print(f"next: {data['next'] or '-'}（{data['owner'] or '-'}）")
+        if data["actions"]:
+            print("actions: " + "; ".join(f"{a['label']} -> {a['to']}" for a in data["actions"]))
+        return 0
+    raise DevopsError(f"未知实体: {entity}")
+
+
+def _load_patch_object(args: argparse.Namespace) -> dict[str, Any]:
+    raw = getattr(args, "patch", None)
+    patch_file = getattr(args, "patch_file", None)
+    if patch_file is not None:
+        if patch_file == "-":
+            text = sys.stdin.read()
+        else:
+            text = Path(patch_file).expanduser().read_text(encoding="utf-8")
+    else:
+        text = str(raw or "")
+        if text.startswith("@"):
+            text = Path(text[1:]).expanduser().read_text(encoding="utf-8")
+        elif text == "-":
+            text = sys.stdin.read()
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise DevopsError(f"patch 不是合法 JSON: {exc}") from exc
+    if not isinstance(data, dict) or not data:
+        raise DevopsError("patch 必须是非空 JSON 对象")
+    return data
+
+
+def _validate_patch_keys(patch: dict[str, Any], allowed: set[str], label: str) -> None:
+    illegal = sorted(set(patch) - allowed)
+    if illegal:
+        raise DevopsError(
+            f"{label} 不允许直接修改字段: {', '.join(illegal)}（可用: {', '.join(sorted(allowed))}）"
+        )
+
+
+REQ_PATCH_KEYS = {
+    "title",
+    "type",
+    "priority",
+    "epic",
+    "owner",
+    "depends_on",
+    "goal",
+    "non_goals",
+    "acceptance_criteria",
+    "scope",
+    "risks",
+    "open_questions",
+}
+PLAN_PATCH_KEYS = {"approach", "decisions", "tasks", "source_plan"}
+UAT_PATCH_KEYS = {"cases"}
+
+
+def command_req_update(args: argparse.Namespace) -> int:
+    repo = load_repo()
+    rid = args.requirement
+    if rid not in repo.requirements:
+        raise DevopsError(f"需求不存在: {rid}")
+    patch = _load_patch_object(args)
+    _validate_patch_keys(patch, REQ_PATCH_KEYS, "requirement.yaml")
+    req = repo.requirements[rid][1]
+    req.update(patch)
+    _save_requirement(repo, rid, req)
+    fields = ", ".join(sorted(patch))
+    append_event(
+        repo,
+        entity=rid,
+        event_type="requirement_updated",
+        actor=actor_from_text(args.actor),
+        note=args.note or f"更新字段: {fields}",
+    )
+    print(f"{rid}: 更新 {fields}")
+    return 0
+
+
+def command_plan_update(args: argparse.Namespace) -> int:
+    repo = load_repo()
+    rid = args.requirement
+    if rid not in repo.plans:
+        raise DevopsError(f"计划不存在: {rid}")
+    patch = _load_patch_object(args)
+    _validate_patch_keys(patch, PLAN_PATCH_KEYS, "plan.yaml")
+    plan = repo.plans[rid][1]
+    plan.update(patch)
+    _save_plan(repo, rid, plan)
+    fields = ", ".join(sorted(patch))
+    append_event(
+        repo,
+        entity=rid,
+        event_type="plan_updated",
+        actor=actor_from_text(args.actor),
+        note=args.note or f"更新字段: {fields}",
+    )
+    print(f"{rid}: 更新 {fields}")
+    return 0
+
+
+def command_uat_update(args: argparse.Namespace) -> int:
+    repo = load_repo()
+    rid = args.requirement
+    if rid not in repo.uats:
+        raise DevopsError(f"UAT 不存在: {rid}")
+    patch = _load_patch_object(args)
+    _validate_patch_keys(patch, UAT_PATCH_KEYS, "uat.yaml")
+    uat = repo.uats[rid][1]
+    uat.update(patch)
+    _save_uat(repo, rid, uat)
+    append_event(
+        repo,
+        entity=rid,
+        event_type="uat_updated",
+        actor=actor_from_text(args.actor),
+        note=args.note or "更新字段: cases",
+    )
+    print(f"{rid}: 更新 cases")
+    return 0
+
+
+def command_index_rebuild(args: argparse.Namespace | None = None) -> int:
+    root = data_root()
+    path = index_path()
+    for suffix in ("", "-wal", "-shm"):
+        with contextlib.suppress(OSError):
+            Path(str(path) + suffix).unlink()
+    scanned = _scan_source_files(root)
+    con = _connect_index(path)
+    try:
+        _ensure_index_schema(con)
+        repo = _rebuild_index(con, root, scanned)
+        print(
+            f"索引已重建: {display_path(path)}"
+            f"（需求 {len(repo.requirements)}，缺陷 {len(repo.defects)}，事件 {len(repo.events)}）"
+        )
+    finally:
+        con.close()
+    return 0
+
+
 def command_req_new(args: argparse.Namespace) -> int:
     repo = load_repo()
     rid = next_id(all_known_requirement_ids(repo), "REQ", 4)
@@ -3813,20 +4594,45 @@ def build_parser() -> argparse.ArgumentParser:
     p_validate = sub.add_parser("validate", help="校验数据根下的全部数据")
     p_validate.add_argument("--all", action="store_true", help="校验全部（兼容旧调用，默认即全量）")
     p_validate.add_argument("--strict", action="store_true", help="警告也视为失败")
+    p_validate.add_argument("--quiet", action="store_true", help="只输出错误/汇总，适合 Agent 调用")
 
     p_check = sub.add_parser("check", help="全量校验 + 门禁检查")
     p_check.add_argument("--strict", action="store_true")
+    p_check.add_argument("--quiet", action="store_true", help="只输出错误/汇总，适合 Agent 调用")
 
     p_verify = sub.add_parser("verify", help="数据校验 + 项目验证命令（verification.commands）")
     p_verify.add_argument("--data-only", action="store_true", help="只跑数据校验")
 
     p_board = sub.add_parser("board", help="打印文本看板")
+    p_board.add_argument("--json", action="store_true", help="输出精简 JSON")
     p_trace = sub.add_parser("trace", help="打印追溯链")
     p_trace.add_argument("entity")
     p_trace.add_argument("--json", action="store_true")
+    p_trace.add_argument(
+        "--events", type=int, default=None, help="只显示最近 N 条事件（0 表示不显示）"
+    )
+    p_brief = sub.add_parser("brief", help="紧凑输出当前状态、门禁缺口与下一步命令")
+    p_brief.add_argument("entity", help="REQ-xxxx 或 BUG-xxxx")
+    p_brief.add_argument("--json", action="store_true")
+    p_brief.add_argument("--events", type=int, default=5, help="显示最近 N 条事件，默认 5")
 
     p_commit = sub.add_parser("commit-msg", help="校验提交信息")
     p_commit.add_argument("path")
+
+    for name, help_text in (
+        ("req-update", "按 JSON patch 更新需求字段（只写变更字段）"),
+        ("plan-update", "按 JSON patch 更新计划字段（tasks/approach/decisions）"),
+        ("uat-update", "按 JSON patch 更新 UAT 用例定义（cases）"),
+    ):
+        p_patch = sub.add_parser(name, help=help_text)
+        p_patch.add_argument("--requirement", required=True)
+        group = p_patch.add_mutually_exclusive_group(required=True)
+        group.add_argument("--patch", help="JSON 对象；@file 或 - 读取文件/标准输入")
+        group.add_argument("--patch-file", help="JSON 文件路径；- 表示标准输入")
+        p_patch.add_argument("--actor", default="agent:claude")
+        p_patch.add_argument("--note", default="")
+
+    sub.add_parser("index-rebuild", help="重建 generated/index.sqlite 派生读模型")
 
     p_new = sub.add_parser("req-new", help="新建需求")
     p_new.add_argument("--title", required=True)
@@ -3965,19 +4771,29 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if args.command == "where":
         return command_where(args)
     if args.command == "validate":
-        return run_validation(strict=args.strict)
+        return run_validation(strict=args.strict, quiet=args.quiet)
     if args.command == "check":
-        return run_validation(strict=args.strict)
+        return run_validation(strict=args.strict, quiet=args.quiet)
     if args.command == "verify":
         return command_verify(args)
     if args.command == "board":
-        return command_board()
+        return command_board(args)
     if args.command == "trace":
-        return command_trace(args.entity, as_json=args.json)
+        return command_trace(args.entity, as_json=args.json, event_limit=args.events)
+    if args.command == "brief":
+        return command_brief(args)
     if args.command == "commit-msg":
         return commit_msg_command(args.path)
     if args.command == "req-new":
         return command_req_new(args)
+    if args.command == "req-update":
+        return command_req_update(args)
+    if args.command == "plan-update":
+        return command_plan_update(args)
+    if args.command == "uat-update":
+        return command_uat_update(args)
+    if args.command == "index-rebuild":
+        return command_index_rebuild(args)
     if args.command == "transition":
         return command_transition(args)
     if args.command == "task-set":

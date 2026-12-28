@@ -217,6 +217,24 @@ def test_create_requirement_runs_the_real_cli() -> None:
     assert client.get("/api/validate").json()["data"]["ok"] is True
 
 
+def test_console_reads_see_cli_writes_through_index() -> None:
+    _cli(
+        CODE_ROOT,
+        DATA_ROOT,
+        "req-update",
+        "--requirement",
+        "REQ-0001",
+        "--patch",
+        '{"non_goals":["索引刷新验证"]}',
+        "--actor",
+        "agent:test",
+    )
+    detail = client.get("/api/requirements/REQ-0001")
+    assert detail.status_code == 200
+    assert detail.json()["data"]["requirement"]["non_goals"] == ["索引刷新验证"]
+    assert (DATA_ROOT / "generated" / "index.sqlite").is_file()
+
+
 def test_plan_review_requires_identity() -> None:
     response = client.post(
         "/api/requirements/REQ-0001/plan/review",
