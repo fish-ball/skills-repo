@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -229,8 +228,6 @@ async def api_cache_and_metrics(request: Request, call_next):
     return response
 
 
-# Compression wraps the ETag/metrics middleware, so ETags hash the logical JSON body.
-app.add_middleware(GZipMiddleware, minimum_size=800)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 

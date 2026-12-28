@@ -9,8 +9,9 @@
 - 需求详情文档（`requirement.md` / `plan.md`）改为按页签懒加载，首屏不再同时拉取两份大 Markdown；
   写操作后保留当前页签、滚动位置与表单内容做原位刷新，并防止重复点击。
 - 看板、需求列表、缺陷列表新增本地搜索与筛选；需求/缺陷列表超过 50 条时分页。
-- 管理台 GET `/api/*` 响应增加 `ETag` + `Cache-Control: no-cache`（命中 `If-None-Match` 返回 304）
-  与 gzip（>800B）；新增 `GET /api/metrics` 内存请求耗时统计（分路径 count / avg / p50 / p95 / max）。
+- 管理台 GET `/api/*` 响应增加 `ETag` + `Cache-Control: no-cache`（命中 `If-None-Match` 返回 304）；
+  新增 `GET /api/metrics` 内存请求耗时统计（分路径 count / avg / p50 / p95 / max）。
+- 不启用应用层 gzip：经平台代理时上游压缩响应会触发浏览器 `ERR_HTTP2_PROTOCOL_ERROR`，响应保持明文 + content-length。
 - 自测：CLI 85 项、服务 51 项全部通过。
 
 ### 派生 SQLite 读模型、紧凑查询与 YAML patch 写命令

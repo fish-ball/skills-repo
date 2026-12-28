@@ -264,7 +264,7 @@ def test_validate() -> None:
     assert isinstance(response.json()["data"]["errors"], list)
 
 
-def test_api_etag_revalidation_and_gzip() -> None:
+def test_api_etag_revalidation() -> None:
     first = client.get("/api/board")
     assert first.status_code == 200
     etag = first.headers.get("etag")
@@ -275,10 +275,17 @@ def test_api_etag_revalidation_and_gzip() -> None:
     assert cached.status_code == 304
     assert cached.content == b""
 
-    compressed = client.get("/api/board", headers={"Accept-Encoding": "gzip"})
-    assert compressed.status_code == 200
-    assert compressed.headers.get("content-encoding") == "gzip"
-    assert compressed.json()["ok"] is True
+    # The platform proxy breaks on upstream gzip responses; keep JSON plain.
+    plain = client.get("/api/board", headers={"Accept-Encoding": "gzip"})
+    assert plain.status_code == 200
+    assert "content-encoding" not in plain.headers
+    assert plain.json()["ok"] is True
+
+    # The console entry page must also stay uncompressed for the proxy.
+    index = client.get("/", headers={"Accept-Encoding": "gzip"})
+    assert index.status_code == 200
+    assert "content-encoding" not in index.headers
+    assert "content-length" in index.headers
 
 
 def test_metrics_records_recent_requests() -> None:
