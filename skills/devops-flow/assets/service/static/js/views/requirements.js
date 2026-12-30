@@ -11,17 +11,17 @@ function row(item) {
   const href = `#/requirements/${encodeURIComponent(item.id)}`;
   return `
     <tr>
-      <td class="col-id"><a class="link mono" href="${href}">${esc(item.id)}</a></td>
-      <td>
+      <td class="col-id" data-label="ID"><span class="cell"><a class="link mono" href="${href}">${esc(item.id)}</a></span></td>
+      <td data-label="标题"><span class="cell">
         <a class="link" href="${href}">${esc(item.title)}</a>
         <div class="muted">${esc(item.goal || "")}</div>
-      </td>
-      <td class="col-status">${chip(item.status)}</td>
-      <td class="col-prio">${esc(item.priority)}</td>
-      <td class="col-num">${item.task_done}/${item.task_total}</td>
-      <td class="col-num">${item.uat_passed}/${item.uat_total}</td>
-      <td class="col-num">${item.defects_open || 0}</td>
-      <td class="col-time">${fmt(item.updated_at)}</td>
+      </span></td>
+      <td class="col-status" data-label="状态"><span class="cell">${chip(item.status)}</span></td>
+      <td class="col-prio" data-label="优先级"><span class="cell">${esc(item.priority)}</span></td>
+      <td class="col-num" data-label="任务"><span class="cell">${item.task_done}/${item.task_total}</span></td>
+      <td class="col-num" data-label="UAT"><span class="cell">${item.uat_passed}/${item.uat_total}</span></td>
+      <td class="col-num" data-label="缺陷"><span class="cell">${item.defects_open || 0}</span></td>
+      <td class="col-time" data-label="更新时间"><span class="cell">${fmt(item.updated_at)}</span></td>
     </tr>
   `;
 }
@@ -85,7 +85,7 @@ export async function renderRequirements(ctx) {
     const container = $("#req-results");
     if (!container) return;
     container.innerHTML = `
-      <div class="table-wrap"><table class="fixed">
+      <div class="table-wrap"><table class="fixed mobile-cards">
         <thead><tr><th class="col-id">ID</th><th>标题 / 目标</th><th class="col-status">状态</th><th class="col-prio">优先级</th><th class="col-num">任务</th><th class="col-num">UAT</th><th class="col-num">缺陷</th><th class="col-time">更新时间</th></tr></thead>
         <tbody>${body || '<tr><td colspan="8" class="empty">没有符合筛选条件的需求</td></tr>'}</tbody>
       </table></div>

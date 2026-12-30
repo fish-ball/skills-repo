@@ -499,7 +499,12 @@ function renderDetail(data, id, requirementDoc, planDoc, reports = [], activeTab
   const isHuman = actor.startsWith("human:");
 
   const acRows = (req.acceptance_criteria || []).map((ac) => `
-    <tr><td class="mono col-ac-id">${esc(ac.id)}</td><td>${esc(ac.given)}</td><td>${esc(ac.when)}</td><td>${esc(ac.then)}</td></tr>
+    <tr>
+      <td class="mono col-ac-id" data-label="ID"><span class="cell">${esc(ac.id)}</span></td>
+      <td data-label="Given"><span class="cell">${esc(ac.given)}</span></td>
+      <td data-label="When"><span class="cell">${esc(ac.when)}</span></td>
+      <td data-label="Then"><span class="cell">${esc(ac.then)}</span></td>
+    </tr>
   `).join("");
 
   const taskRows = tasks.map((task) => {
@@ -507,19 +512,19 @@ function renderDetail(data, id, requirementDoc, planDoc, reports = [], activeTab
     const options = [task.status, ...allowed.filter((status) => status !== task.status)];
     return `
       <tr>
-        <td class="mono col-id">${esc(task.id)}</td>
-        <td>${esc(task.title)}<div class="muted mono">${(task.files || []).map(esc).join("<br>")}</div></td>
-        <td class="mono col-ac">${(task.ac_ids || []).map(esc).join("<br>") || "-"}</td>
-        <td class="col-status">${chip(task.status)}</td>
-        <td class="mono col-sha" title="${esc(task.commit || "")}">${task.commit ? esc(String(task.commit).slice(0, 10)) : "-"}</td>
-        <td>${(task.evidence || []).map(esc).join("<br>") || "-"}</td>
-        <td class="col-act">
-          <div class="inline">
+        <td class="mono col-id" data-label="任务"><span class="cell">${esc(task.id)}</span></td>
+        <td data-label="标题"><span class="cell">${esc(task.title)}<div class="muted mono">${(task.files || []).map(esc).join("<br>")}</div></span></td>
+        <td class="mono col-ac" data-label="AC"><span class="cell">${(task.ac_ids || []).map(esc).join("<br>") || "-"}</span></td>
+        <td class="col-status" data-label="状态"><span class="cell">${chip(task.status)}</span></td>
+        <td class="mono col-sha" data-label="Commit" title="${esc(task.commit || "")}"><span class="cell">${task.commit ? esc(String(task.commit).slice(0, 10)) : "-"}</span></td>
+        <td data-label="证据"><span class="cell">${(task.evidence || []).map(esc).join("<br>") || "-"}</span></td>
+        <td class="col-act" data-label="操作">
+          <span class="cell"><div class="inline">
             <select id="task-${esc(task.id)}" ${options.length ? "" : "disabled"}>
               ${options.map((status) => `<option value="${esc(status)}" ${status === task.status ? "selected" : ""}>${esc(status)}</option>`).join("")}
             </select>
             <button class="btn btn-sm" type="button" data-action="task-status" data-task="${esc(task.id)}" ${options.length ? "" : "disabled"}>更新</button>
-          </div>
+          </div></span>
         </td>
       </tr>
     `;
@@ -547,33 +552,33 @@ function renderDetail(data, id, requirementDoc, planDoc, reports = [], activeTab
         </div>`;
     return `
       <tr class="${item.status === "executed" ? "row-awaiting" : ""}">
-        <td class="mono col-id">${esc(item.id)}</td>
-        <td>${esc(item.title)}<div class="muted">${(item.steps || []).map(esc).join("<br>")}</div></td>
-        <td class="col-prio"><div class="chip-stack">${chip(item.priority)}<span class="chip ${item.mode === "auto" ? "chip-warn" : ""}">${item.mode === "auto" ? "自动" : "人工"}</span></div></td>
-        <td class="mono col-ac">${(item.ac_ids || []).map(esc).join("<br>") || "-"}</td>
-        <td class="col-status">${chip(item.status)}</td>
-        <td>${esc(item.actual || "-")}${reportLink}</td>
-        <td class="col-act-wide">${controls}</td>
+        <td class="mono col-id" data-label="用例"><span class="cell">${esc(item.id)}</span></td>
+        <td data-label="标题"><span class="cell">${esc(item.title)}<div class="muted">${(item.steps || []).map(esc).join("<br>")}</div></span></td>
+        <td class="col-prio" data-label="优先级"><span class="cell"><div class="chip-stack">${chip(item.priority)}<span class="chip ${item.mode === "auto" ? "chip-warn" : ""}">${item.mode === "auto" ? "自动" : "人工"}</span></div></span></td>
+        <td class="mono col-ac" data-label="AC"><span class="cell">${(item.ac_ids || []).map(esc).join("<br>") || "-"}</span></td>
+        <td class="col-status" data-label="状态"><span class="cell">${chip(item.status)}</span></td>
+        <td data-label="实际"><span class="cell">${esc(item.actual || "-")}${reportLink}</span></td>
+        <td class="col-act-wide" data-label="记录"><span class="cell">${controls}</span></td>
       </tr>
     `;
   }).join("");
 
   const reportRows = (reports || []).map((item) => `
     <tr>
-      <td class="mono col-time">${esc(fmt(item.at))}</td>
-      <td class="col-id">${esc(item.actor || "-")}</td>
-      <td>${esc(item.result || "-")}</td>
-      <td class="col-act"><button class="btn btn-sm" type="button" data-action="open-report" data-run="${esc(item.run)}">查看报告</button></td>
+      <td class="mono col-time" data-label="执行时间"><span class="cell">${esc(fmt(item.at))}</span></td>
+      <td class="col-id" data-label="执行人"><span class="cell">${esc(item.actor || "-")}</span></td>
+      <td data-label="结果"><span class="cell">${esc(item.result || "-")}</span></td>
+      <td class="col-act" data-label="操作"><span class="cell"><button class="btn btn-sm" type="button" data-action="open-report" data-run="${esc(item.run)}">查看报告</button></span></td>
     </tr>
   `).join("");
 
   const defectRows = defects.map((defect) => `
     <tr>
-      <td class="mono col-id"><a class="link" href="#/defects/${encodeURIComponent(defect.id)}">${esc(defect.id)}</a></td>
-      <td>${esc(defect.title)}</td>
-      <td class="col-num">${esc(defect.severity)}</td>
-      <td class="col-status">${defectChip(data.defect_flow, defect.status)}</td>
-      <td class="mono col-sha" title="${esc(defect.fix_commit || "")}">${defect.fix_commit ? esc(String(defect.fix_commit).slice(0, 10)) : "-"}</td>
+      <td class="mono col-id" data-label="ID"><span class="cell"><a class="link" href="#/defects/${encodeURIComponent(defect.id)}">${esc(defect.id)}</a></span></td>
+      <td data-label="标题"><span class="cell">${esc(defect.title)}</span></td>
+      <td class="col-num" data-label="级别"><span class="cell">${esc(defect.severity)}</span></td>
+      <td class="col-status" data-label="状态"><span class="cell">${defectChip(data.defect_flow, defect.status)}</span></td>
+      <td class="mono col-sha" data-label="Fix" title="${esc(defect.fix_commit || "")}"><span class="cell">${defect.fix_commit ? esc(String(defect.fix_commit).slice(0, 10)) : "-"}</span></td>
     </tr>
   `).join("");
 
@@ -641,7 +646,7 @@ function renderDetail(data, id, requirementDoc, planDoc, reports = [], activeTab
       </div>
       <div class="panel">
         <h3>验收标准</h3>
-        <div class="table-wrap"><table class="fixed fixed-narrow">
+        <div class="table-wrap"><table class="fixed fixed-narrow mobile-cards">
           <thead><tr><th class="col-ac-id">ID</th><th>Given</th><th>When</th><th>Then</th></tr></thead>
           <tbody>${acRows || '<tr><td colspan="4" class="empty">暂无</td></tr>'}</tbody>
         </table></div>
@@ -689,7 +694,7 @@ function renderDetail(data, id, requirementDoc, planDoc, reports = [], activeTab
     <div class="${panelClass("tasks", activeTab)}" data-panel="tasks">
       <div class="panel">
         <h3>任务</h3>
-        <div class="table-wrap"><table class="fixed">
+        <div class="table-wrap"><table class="fixed mobile-cards">
           <thead><tr><th class="col-id">任务</th><th>标题 / 文件</th><th class="col-ac">AC</th><th class="col-status">状态</th><th class="col-sha">Commit</th><th>证据</th><th class="col-act">操作</th></tr></thead>
           <tbody>${taskRows || '<tr><td colspan="7" class="empty">暂无任务</td></tr>'}</tbody>
         </table></div>
@@ -699,14 +704,14 @@ function renderDetail(data, id, requirementDoc, planDoc, reports = [], activeTab
     <div class="${panelClass("uat", activeTab)}" data-panel="uat">
       <div class="panel">
         <h3>UAT · ${esc(uat.status || "-")}</h3>
-        <div class="table-wrap"><table class="fixed">
+        <div class="table-wrap"><table class="fixed mobile-cards">
           <thead><tr><th class="col-id">用例</th><th>标题 / 步骤</th><th class="col-prio">优先级</th><th class="col-ac">AC</th><th class="col-status">状态</th><th>实际</th><th class="col-act-wide">记录</th></tr></thead>
           <tbody>${uatRows || '<tr><td colspan="7" class="empty">暂无 UAT</td></tr>'}</tbody>
         </table></div>
       </div>
       <div class="panel">
         <h3>自动验收报告</h3>
-        ${reportRows ? `<div class="table-wrap"><table class="fixed fixed-narrow">
+        ${reportRows ? `<div class="table-wrap"><table class="fixed fixed-narrow mobile-cards">
           <thead><tr><th class="col-time">执行时间</th><th class="col-id">执行人</th><th>结果</th><th class="col-act">操作</th></tr></thead>
           <tbody>${reportRows}</tbody>
         </table></div>` : '<p class="empty">暂无自动执行记录；auto 用例由 devopsctl uat-run 执行后在这里生成报告。</p>'}
@@ -725,7 +730,7 @@ function renderDetail(data, id, requirementDoc, planDoc, reports = [], activeTab
     <div class="${panelClass("defects", activeTab)}" data-panel="defects">
       <div class="panel">
         <h3>缺陷 (${defects.length})</h3>
-        <div class="table-wrap"><table class="fixed fixed-narrow">
+        <div class="table-wrap"><table class="fixed fixed-narrow mobile-cards">
           <thead><tr><th class="col-id">ID</th><th>标题</th><th class="col-num">级别</th><th class="col-status">状态</th><th class="col-sha">Fix</th></tr></thead>
           <tbody>${defectRows || '<tr><td colspan="5" class="empty">暂无缺陷</td></tr>'}</tbody>
         </table></div>

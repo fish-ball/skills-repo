@@ -820,7 +820,7 @@ def test_console_fixed_columns_and_uat_report_viewer_assets() -> None:
 
     detail = client.get("/static/js/views/requirement-detail.js").text
     for marker in (
-        'class="fixed"',
+        'class="fixed mobile-cards"',
         "col-id",
         "uat-confirm",
         "open-report",
@@ -838,8 +838,29 @@ def test_console_fixed_columns_and_uat_report_viewer_assets() -> None:
     assert '["not_run", "passed", "failed", "blocked"]' in detail
 
     for path in ("/static/js/views/requirements.js", "/static/js/views/defects.js"):
-        assert 'class="fixed"' in client.get(path).text
+        page = client.get(path).text
+        assert 'class="fixed mobile-cards"' in page
+        assert "data-label=" in page
     assert '"executed"' in client.get("/static/js/core/ui.js").text
+
+
+def test_console_has_mobile_layout() -> None:
+    css = client.get("/static/style.css").text
+    for marker in (
+        "@media (max-width: 760px)",
+        "@media (pointer: coarse)",
+        "table.mobile-cards",
+        "data-label",
+        "env(safe-area-inset-bottom)",
+        "scroll-snap-type: x mandatory",
+        "board-hint",
+    ):
+        assert marker in css, marker
+
+    index = client.get("/").text
+    assert "viewport-fit=cover" in index
+    assert "theme-color" in index
+    assert "board-hint" in client.get("/static/js/views/board.js").text
 
 
 def test_defect_pages_use_the_modal_and_the_detail_route() -> None:

@@ -78,6 +78,7 @@ export async function renderBoard(ctx) {
           <span>显示废弃</span>
         </label>
         <input type="search" id="board-search" placeholder="搜索 ID / 标题 / 目标" aria-label="搜索看板">
+        <span class="board-hint">左右滑动看全部泳道</span>
         <span class="spacer"></span>
         <span id="board-total">共 ${total} 个需求</span>
       </div>

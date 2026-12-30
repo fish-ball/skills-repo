@@ -50,13 +50,13 @@ export async function renderDefects(ctx) {
     const visible = matches.slice(start, start + PAGE_SIZE);
     const rows = visible.map((defect) => `
       <tr>
-        <td class="mono col-id"><a class="link" href="${defectHref(defect.id)}">${esc(defect.id)}</a></td>
-        <td>${esc(defect.title)}<div class="muted clamp-2">${esc(defect.actual || "")}</div></td>
-        <td class="col-id"><a class="link mono" href="#/requirements/${encodeURIComponent(defect.requirement_id)}">${esc(defect.requirement_id)}</a></td>
-        <td class="col-num">${esc(defect.severity)}</td>
-        <td class="col-status">${defectChip(state.flow, defect.status)}</td>
-        <td class="mono col-time">${esc(fmt(defect.updated_at))}</td>
-        <td class="col-act-narrow"><a class="btn btn-sm" href="${defectHref(defect.id)}">详情</a></td>
+        <td class="mono col-id" data-label="ID"><span class="cell"><a class="link" href="${defectHref(defect.id)}">${esc(defect.id)}</a></span></td>
+        <td data-label="标题"><span class="cell">${esc(defect.title)}<div class="muted clamp-2">${esc(defect.actual || "")}</div></span></td>
+        <td class="col-id" data-label="需求"><span class="cell"><a class="link mono" href="#/requirements/${encodeURIComponent(defect.requirement_id)}">${esc(defect.requirement_id)}</a></span></td>
+        <td class="col-num" data-label="级别"><span class="cell">${esc(defect.severity)}</span></td>
+        <td class="col-status" data-label="状态"><span class="cell">${defectChip(state.flow, defect.status)}</span></td>
+        <td class="mono col-time" data-label="更新时间"><span class="cell">${esc(fmt(defect.updated_at))}</span></td>
+        <td class="col-act-narrow" data-label="操作"><span class="cell"><a class="btn btn-sm" href="${defectHref(defect.id)}">详情</a></span></td>
       </tr>
     `).join("");
     const pager = pages > 1
@@ -72,7 +72,7 @@ export async function renderDefects(ctx) {
     const container = $("#defect-results");
     if (!container) return;
     container.innerHTML = `
-      <div class="table-wrap"><table class="fixed">
+      <div class="table-wrap"><table class="fixed mobile-cards">
         <thead><tr><th class="col-id">ID</th><th>标题 / 实际</th><th class="col-id">需求</th><th class="col-num">级别</th><th class="col-status">状态</th><th class="col-time">更新时间</th><th class="col-act-narrow">操作</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="7" class="empty">没有符合筛选条件的缺陷</td></tr>'}</tbody>
       </table></div>
