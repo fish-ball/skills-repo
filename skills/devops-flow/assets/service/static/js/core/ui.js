@@ -45,7 +45,7 @@ export function renderError(error) {
 }
 
 export function setActiveTab(navPath) {
-  $$("#tabs .tab").forEach((tab) => {
+  $$("#tabs [data-route], #drawer [data-route]").forEach((tab) => {
     const active = Boolean(navPath) && tab.dataset.route === navPath;
     tab.classList.toggle("active", active);
     if (active) tab.setAttribute("aria-current", "page");

@@ -36,19 +36,26 @@ function sourceLabel(source) {
 }
 
 function applyIdentity(input) {
+  const actorText = identity.actor || "未识别";
+  const actorTitle = [sourceLabel(identity.source), identity.actor].filter(Boolean).join(" · ");
   input.readOnly = true;
-  input.value = identity.actor || "未识别";
-  input.title = [sourceLabel(identity.source), identity.actor].filter(Boolean).join(" · ");
+  input.value = actorText;
+  input.title = actorTitle;
   input.dataset.source = identity.source;
 
-  const hint = document.querySelector("#actor-source");
-  if (hint) {
-    const nickname = identity.nickname && identity.nickname !== identity.actor
-      ? identity.nickname
-      : "";
-    hint.textContent = nickname || sourceLabel(identity.source);
-    hint.title = sourceLabel(identity.source);
-  }
+  document.querySelectorAll("[data-actor-display]").forEach((node) => {
+    node.textContent = actorText;
+    node.title = actorTitle;
+  });
+
+  const nickname = identity.nickname && identity.nickname !== identity.actor
+    ? identity.nickname
+    : "";
+  const sourceText = nickname || sourceLabel(identity.source);
+  document.querySelectorAll("#actor-source, [data-actor-source]").forEach((node) => {
+    node.textContent = sourceText;
+    node.title = sourceLabel(identity.source);
+  });
 }
 
 /** Bind the Actor control to the server-resolved login identity (read-only). */

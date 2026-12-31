@@ -852,15 +852,23 @@ def test_console_has_mobile_layout() -> None:
         "table.mobile-cards",
         "data-label",
         "env(safe-area-inset-bottom)",
-        "scroll-snap-type: x mandatory",
+        "scroll-snap-type: x proximity",
         "board-hint",
+        "body.drawer-open .drawer",
+        ".column:not(.mobile-open) > .cards",
+        "column.mobile-open > header",
     ):
         assert marker in css, marker
 
     index = client.get("/").text
-    assert "viewport-fit=cover" in index
-    assert "theme-color" in index
-    assert "board-hint" in client.get("/static/js/views/board.js").text
+    for marker in ("viewport-fit=cover", "theme-color", "mobile-bar", "menu-toggle", "drawer", "data-health"):
+        assert marker in index, marker
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert client.get("/static/style.css").headers["cache-control"] == "no-cache"
+
+    board = client.get("/static/js/views/board.js").text
+    for marker in ("board-hint", "mobile-open", "aria-expanded", "scrollIntoView"):
+        assert marker in board, marker
 
 
 def test_defect_pages_use_the_modal_and_the_detail_route() -> None:

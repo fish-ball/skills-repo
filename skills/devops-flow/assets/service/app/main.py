@@ -221,6 +221,14 @@ async def api_cache_and_metrics(request: Request, call_next):
                     media_type=response.media_type,
                 )
     route = request.scope.get("route")
+    # The console is updated in place; never let browsers serve stale HTML/CSS/JS
+    # after a deploy. Revalidation via ETag/Last-Modified still returns 304.
+    if (
+        request.method == "GET"
+        and (path == "/" or path.startswith("/static/"))
+        and response.status_code in {200, 304}
+    ):
+        response.headers["Cache-Control"] = "no-cache"
     metric_path = str(getattr(route, "path", path))
     duration_ms = (time.perf_counter() - started) * 1000.0
     if path != "/api/metrics":

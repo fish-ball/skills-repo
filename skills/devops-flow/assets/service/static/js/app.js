@@ -52,6 +52,9 @@ async function boot() {
     onChange({ path, route, sameView }) {
       document.body.dataset.route = path;
       setActiveTab(route?.nav ?? null);
+      const mobileTitle = document.querySelector("#mobile-title");
+      if (mobileTitle) mobileTitle.textContent = route?.title || APP_TITLE;
+      setDrawer(false);
       document.title = route?.title ? `${route.title} · ${APP_TITLE}` : APP_TITLE;
       if (!sameView && lastPath !== null && lastPath !== path) window.scrollTo(0, 0);
       lastPath = path;
@@ -65,17 +68,45 @@ async function boot() {
 
 void boot();
 
-document.querySelector("#refresh")?.addEventListener("click", () => reload());
+function setDrawer(open) {
+  document.body.classList.toggle("drawer-open", open);
+  document.querySelector("#drawer")?.setAttribute("aria-hidden", String(!open));
+  document.querySelector("#menu-toggle")?.setAttribute("aria-expanded", String(open));
+}
+
+document.querySelector("#menu-toggle")?.addEventListener("click", () => setDrawer(true));
+document.querySelector("#drawer-close")?.addEventListener("click", () => setDrawer(false));
+document.querySelector("#drawer-backdrop")?.addEventListener("click", () => setDrawer(false));
+document.querySelectorAll("#drawer [data-route]").forEach((link) => {
+  link.addEventListener("click", () => setDrawer(false));
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.body.classList.contains("drawer-open")) setDrawer(false);
+});
+
+const refresh = () => reload();
+document.querySelector("#refresh")?.addEventListener("click", refresh);
+document.querySelector("#mobile-refresh")?.addEventListener("click", refresh);
+document.querySelectorAll('[data-action="refresh"]').forEach((button) => {
+  button.addEventListener("click", () => {
+    setDrawer(false);
+    refresh();
+  });
+});
 
 async function loadHealth() {
-  const pill = document.querySelector("#health");
-  if (!pill) return;
+  const pills = document.querySelectorAll("[data-health]");
+  if (!pills.length) return;
   try {
     const data = await api("/health");
-    pill.className = "pill pill-ok";
-    pill.textContent = `运行中 · ${data.requirements} 需求`;
+    pills.forEach((pill) => {
+      pill.className = "pill pill-ok";
+      pill.textContent = `运行中 · ${data.requirements} 需求`;
+    });
   } catch {
-    pill.className = "pill pill-bad";
-    pill.textContent = "服务不可用";
+    pills.forEach((pill) => {
+      pill.className = "pill pill-bad";
+      pill.textContent = "服务不可用";
+    });
   }
 }

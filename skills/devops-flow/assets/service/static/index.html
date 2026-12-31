@@ -9,6 +9,12 @@
   <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
+  <header class="mobile-bar" id="mobile-bar">
+    <button class="icon-btn" id="menu-toggle" type="button" aria-label="打开菜单" aria-controls="drawer" aria-expanded="false">☰</button>
+    <h1 id="mobile-title">DevOps 项目管理</h1>
+    <button class="icon-btn" id="mobile-refresh" type="button" aria-label="刷新">↻</button>
+  </header>
+
   <header class="topbar">
     <div class="brand">
       <span class="brand-dot"></span>
@@ -23,7 +29,7 @@
         <input id="actor" value="识别中…" readonly aria-readonly="true" spellcheck="false" autocomplete="off" title="由平台登录身份自动绑定，不可修改">
         <span id="actor-source" class="actor-source"></span>
       </label>
-      <span id="health" class="pill pill-wait">检查中</span>
+      <span id="health" class="pill pill-wait" data-health>检查中</span>
       <button id="refresh" class="btn btn-ghost" type="button">刷新</button>
     </div>
   </header>
@@ -35,6 +41,42 @@
     <a class="tab" data-route="/validate" href="#/validate">校验</a>
     <a class="tab" data-route="/git" href="#/git">Git</a>
   </nav>
+
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="drawer" id="drawer" aria-label="菜单" aria-hidden="true">
+    <div class="drawer-head">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <h2>DevOps 项目管理</h2>
+          <p>需求 · 计划 · UAT · 缺陷</p>
+        </div>
+      </div>
+      <button class="icon-btn" id="drawer-close" type="button" aria-label="关闭菜单">✕</button>
+    </div>
+    <nav class="drawer-nav" aria-label="主导航">
+      <a class="drawer-link" data-route="/board" href="#/board">看板</a>
+      <a class="drawer-link" data-route="/requirements" href="#/requirements">需求</a>
+      <a class="drawer-link" data-route="/defects" href="#/defects">缺陷</a>
+      <a class="drawer-link" data-route="/validate" href="#/validate">校验</a>
+      <a class="drawer-link" data-route="/git" href="#/git">Git</a>
+    </nav>
+    <hr class="drawer-sep">
+    <div class="drawer-meta">
+      <div class="drawer-meta-row">
+        <span class="drawer-label">当前用户</span>
+        <strong data-actor-display>识别中…</strong>
+        <span class="drawer-sub" data-actor-source></span>
+      </div>
+      <div class="drawer-meta-row">
+        <span class="drawer-label">服务</span>
+        <span class="pill pill-wait" data-health>检查中</span>
+      </div>
+    </div>
+    <div class="drawer-actions">
+      <button class="btn" type="button" data-action="refresh">刷新数据</button>
+    </div>
+  </aside>
 
   <main id="view" class="view">
     <div class="loading">加载中…</div>
