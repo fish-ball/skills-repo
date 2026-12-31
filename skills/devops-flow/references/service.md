@@ -5,6 +5,11 @@
 它是 skill `assets/service/` 的部署副本，**自身不存状态**——读走 `devopsctl`，写委托
 `devopsctl` 子进程。CLI 与钩子从不调用服务；服务挂了不影响流程。
 
+品牌图标来自 skill `assets/brand/`（目录与选型见其 `README.md`）。管理台使用
+`assets/service/static/icons/`：`index.html` 引用 favicon / apple-touch / mask-icon 与
+`site.webmanifest`，页眉、抽屉和手机顶栏使用 `app-icon.svg`；服务端另提供
+`/favicon.ico`、`/favicon.svg`、`/apple-touch-icon.png` 同源路由。
+
 界面可直接在手机浏览器使用：窄屏顶栏只留菜单 / 标题 / 刷新，导航、当前用户和服务状态收进
 抽屉；看板在手机上是纵向折叠泳道（同时只展开一个，泳道头 sticky 浮动可点），平板仍横向
 滑动；列表表格变成卡片式（字段名来自 `data-label`），弹窗为全屏 sheet。触屏按钮点击区与

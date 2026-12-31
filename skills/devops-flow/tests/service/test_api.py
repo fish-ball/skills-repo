@@ -7,6 +7,7 @@ a recorder; one test exercises the real CLI subprocess.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -322,6 +323,66 @@ def test_static_index_shows_brand() -> None:
     assert "DevOps 项目管理" in response.text
     assert "需求 · 计划 · UAT · 缺陷" in response.text
     assert "scope-note" not in response.text
+
+
+def test_brand_icons_are_linked_and_served() -> None:
+    index = client.get("/").text
+    for marker in (
+        'rel="icon"',
+        "static/icons/favicon.ico",
+        "static/icons/favicon.svg",
+        "static/icons/apple-touch-icon.png",
+        "static/icons/safari-pinned-tab.svg",
+        "static/icons/site.webmanifest",
+        'content="#070B1A"',
+        "static/icons/app-icon.svg",
+        'class="brand-mark"',
+        'class="mobile-mark"',
+    ):
+        assert marker in index, marker
+    assert "brand-dot" not in index
+
+    favicon = client.get("/favicon.ico")
+    assert favicon.status_code == 200
+    assert favicon.headers["content-type"] == "image/x-icon"
+    assert favicon.headers["cache-control"] == "no-cache"
+    assert favicon.content[:4] == b"\x00\x00\x01\x00"
+
+    svg = client.get("/favicon.svg")
+    assert svg.status_code == 200
+    assert "image/svg+xml" in svg.headers["content-type"]
+    assert b"<svg" in svg.content
+
+    touch = client.get("/apple-touch-icon.png")
+    assert touch.status_code == 200
+    assert touch.headers["content-type"] == "image/png"
+    assert touch.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+    manifest = client.get("/static/icons/site.webmanifest")
+    assert manifest.status_code == 200
+    data = json.loads(manifest.text)
+    assert data["name"] == "DevOps Flow Skill"
+    assert data["theme_color"] == "#070B1A"
+    assert data["start_url"] == "../../"
+    for icon in data["icons"]:
+        assert client.get("/static/icons/" + icon["src"]).status_code == 200
+
+    logo = client.get("/static/icons/app-icon.svg")
+    assert logo.status_code == 200
+    assert b"<svg" in logo.content
+
+    brand_dir = SKILL_DIR / "assets" / "brand"
+    for relative in (
+        "README.md",
+        "svg/devops-flow-app-icon.svg",
+        "web/favicon.ico",
+        "ico/devops-flow.ico",
+        "icns/devops-flow.icns",
+        "png/app/devops-flow-app-256.png",
+        "png/tray/devops-flow-tray-template-32.png",
+        "png/banner/devops-flow-social-og-1200x630.png",
+    ):
+        assert (brand_dir / relative).is_file(), relative
 
 
 def test_static_index_uses_hash_routes() -> None:

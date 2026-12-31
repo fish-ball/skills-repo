@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="#101B3D"/><stop offset="0.5" stop-color="#070B1A"/><stop offset="1" stop-color="#04060E"/></linearGradient>
+<radialGradient id="glowL" cx="0.25" cy="0.48" r="0.55"><stop offset="0" stop-color="#0EA5E9" stop-opacity="0.26"/><stop offset="1" stop-color="#0EA5E9" stop-opacity="0"/></radialGradient>
+<radialGradient id="glowR" cx="0.78" cy="0.5" r="0.55"><stop offset="0" stop-color="#8B5CF6" stop-opacity="0.24"/><stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/></radialGradient>
+<filter id="shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="18"/></filter>
+<filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="34"/></filter>
+<clipPath id="clip"><rect width="1024" height="1024" rx="228"/></clipPath><linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="132.5" y1="0" x2="891.5" y2="0"><stop offset="0" stop-color="#2DE2E6"/><stop offset="0.24" stop-color="#3B9BFF"/><stop offset="0.5" stop-color="#8B5CF6"/><stop offset="0.76" stop-color="#C084FC"/><stop offset="1" stop-color="#34D399"/></linearGradient>
+<filter id="feather" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="3.0"/></filter>
+<mask id="gapMask" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+ <rect width="1024" height="1024" fill="white"/>
+ <path d="M 478.78 547.34 C 501.22 524.19 522.91 499.81 544.87 476.66" fill="none" stroke="black" stroke-width="98.02" stroke-linecap="round" filter="url(#feather)"/>
+</mask></defs>
+<g clip-path="url(#clip)">
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<rect width="1024" height="1024" fill="url(#glowL)"/>
+<rect width="1024" height="1024" fill="url(#glowR)"/>
+<g filter="url(#glow)" opacity="0.45"><path d="M 741.38 363.49 C 930.59 363.49 930.59 660.51 741.38 660.51 C 552.21 660.51 476.54 363.49 268.40 363.49 C 98.16 363.49 98.16 660.51 268.40 660.51 C 476.54 660.51 552.21 363.49 741.42 363.49 Z" fill="none" stroke="url(#ribbon)" stroke-width="74.3" stroke-linecap="round"/></g>
+<path d="M 741.38 363.49 C 930.59 363.49 930.59 660.51 741.38 660.51 C 552.21 660.51 476.54 363.49 268.40 363.49 C 98.16 363.49 98.16 660.51 268.40 660.51 C 476.54 660.51 552.21 363.49 741.42 363.49 Z" fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="74.3" stroke-linecap="round" filter="url(#shadow)" transform="translate(0 18)"/>
+<g mask="url(#gapMask)">
+ <path d="M 741.38 363.49 C 930.59 363.49 930.59 660.51 741.38 660.51 C 552.21 660.51 476.54 363.49 268.40 363.49 C 98.16 363.49 98.16 660.51 268.40 660.51 C 476.54 660.51 552.21 363.49 741.42 363.49 Z" fill="none" stroke="url(#ribbon)" stroke-width="74.26" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M 359.14 640.14 C 476.13 585.84 550.07 438.16 658.29 383.86" fill="none" stroke="url(#ribbon)" stroke-width="74.26" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<rect x="22" y="22" width="980" height="980" rx="208" fill="none" stroke="#fff" stroke-opacity="0.14" stroke-width="3"/>
+</svg>

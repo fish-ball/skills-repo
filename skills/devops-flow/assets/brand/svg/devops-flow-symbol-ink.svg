@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700">
+<defs><linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="173.2" y1="0" x2="1026.8" y2="0"><stop offset="0" stop-color="#0A1122"/><stop offset="1" stop-color="#0A1122"/></linearGradient>
+<filter id="feather" filterUnits="userSpaceOnUse" x="0" y="0" width="1200" height="1200"><feGaussianBlur stdDeviation="1.6"/></filter>
+<mask id="gapMask" maskUnits="userSpaceOnUse" x="0" y="0" width="1200" height="1200">
+ <rect width="1200" height="1200" fill="white"/>
+ <path d="M 562.64 389.74 C 587.87 363.70 612.27 336.30 636.96 310.26" fill="none" stroke="black" stroke-width="110.24" stroke-linecap="round" filter="url(#feather)"/>
+</mask></defs>
+<g mask="url(#gapMask)"><path d="M 857.97 182.97 C 1070.76 182.97 1070.76 517.03 857.97 517.03 C 645.22 517.03 560.12 182.97 326.04 182.97 C 134.58 182.97 134.58 517.03 326.04 517.03 C 560.12 517.03 645.22 182.97 858.01 182.97 Z" fill="none" stroke="url(#ribbon)" stroke-width="83.51" stroke-linecap="round" stroke-linejoin="round"/></g>
+<path d="M 428.09 494.11 C 559.66 433.05 642.81 266.95 764.52 205.89" fill="none" stroke="url(#ribbon)" stroke-width="83.51" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

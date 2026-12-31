@@ -4,6 +4,18 @@
 
 ## Unreleased
 
+### 品牌图标库与管理台图标
+
+- 新增 `assets/brand/` 品牌图标库：应用图标（ico / icns / png 多尺寸）、托盘图标、
+  符号 / 字标 / lockup（on-light / on-dark / mono）、横幅与社交分享图、Web 图标与
+  `site.webmanifest`；附 `README.md` 说明目录用途与选型规则。
+- 管理台接入品牌图标：`assets/service/static/icons/` 提供 favicon（ico / svg / 16 / 32 / 48）、
+  apple-touch、Android chrome、safari-pinned-tab、PWA manifest 与 `app-icon.svg`；
+  `index.html` 补齐图标链接，页眉 / 抽屉 / 手机顶栏把圆点占位换成应用图标，主题色对齐 `#070B1A`。
+- 服务端 `/favicon.ico` 不再返回 204，改为返回品牌 favicon；新增 `/favicon.svg` 与
+  `/apple-touch-icon.png` 同源路由，并同样带 `Cache-Control: no-cache`。
+- `SKILL.md`、`references/service.md` 同步；自测 CLI 85 项、服务 53 项全部通过。
+
 ### 管理台适配移动端
 
 - 手机（≤760px）顶栏只保留菜单 / 当前页标题 / 刷新；主导航、当前用户、服务健康收进左侧

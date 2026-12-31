@@ -14,7 +14,7 @@ YAML/Markdown 文件（唯一事实源），`devopsctl` 负责校验、门禁、
 
 | 内容 | 位置 | 入库 |
 |---|---|---|
-| 方法（CLI、模板、schema、流程文档、可选管理台） | 本 skill 目录 | 是（随 skill 分发） |
+| 方法（CLI、模板、schema、流程文档、可选管理台、品牌图标） | 本 skill 目录 | 是（随 skill 分发） |
 | 数据（需求、计划、UAT、缺陷、事件） | 数据根，代码仓库之外 | 否，数据根自带 Git 仓库 |
 | 派生读模型 | 数据根 `generated/index.sqlite` | 否，gitignore；可随时 `index-rebuild` 重建 |
 | 项目配置（scope、路径分类、验证命令、元工程边界） | 数据根 `config.yaml` | 否 |

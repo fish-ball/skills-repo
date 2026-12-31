@@ -33,6 +33,7 @@ TASK_ID_RE = re.compile(r"^TASK-\d{4}$")
 UAT_ID_RE = re.compile(r"^UAT-\d{4}$")
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+ICON_DIR = STATIC_DIR / "icons"
 
 LOCAL_ACTOR = (os.environ.get("DEVOPS_LOCAL_ACTOR") or "human:local").strip() or "human:local"
 SERVICE_NAME = (os.environ.get("DEVOPS_SERVICE_NAME") or "devops-flow").strip() or "devops-flow"
@@ -225,7 +226,11 @@ async def api_cache_and_metrics(request: Request, call_next):
     # after a deploy. Revalidation via ETag/Last-Modified still returns 304.
     if (
         request.method == "GET"
-        and (path == "/" or path.startswith("/static/"))
+        and (
+            path == "/"
+            or path.startswith("/static/")
+            or path in {"/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"}
+        )
         and response.status_code in {200, 304}
     ):
         response.headers["Cache-Control"] = "no-cache"
@@ -793,5 +798,15 @@ def index() -> FileResponse:
 
 
 @app.get("/favicon.ico", include_in_schema=False)
-def favicon() -> Response:
-    return Response(status_code=204)
+def favicon() -> FileResponse:
+    return FileResponse(ICON_DIR / "favicon.ico", media_type="image/x-icon")
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+def favicon_svg() -> FileResponse:
+    return FileResponse(ICON_DIR / "favicon.svg", media_type="image/svg+xml")
+
+
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+def apple_touch_icon() -> FileResponse:
+    return FileResponse(ICON_DIR / "apple-touch-icon.png", media_type="image/png")

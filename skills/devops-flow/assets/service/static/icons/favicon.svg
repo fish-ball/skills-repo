@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="#101B3D"/><stop offset="0.5" stop-color="#070B1A"/><stop offset="1" stop-color="#04060E"/></linearGradient>
+<linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="120.2" y1="0" x2="903.8" y2="0"><stop offset="0" stop-color="#2DE2E6"/><stop offset="0.4" stop-color="#3B9BFF"/><stop offset="0.65" stop-color="#8B5CF6"/><stop offset="1" stop-color="#34D399"/></linearGradient>
+<clipPath id="clip"><rect width="1024" height="1024" rx="228"/></clipPath>
+</defs>
+<g clip-path="url(#clip)">
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<path d="M 748.86 358.65 C 944.23 358.65 944.23 665.35 748.86 665.35 C 553.52 665.35 475.39 358.65 260.46 358.65 C 84.68 358.65 84.68 665.35 260.46 665.35 C 475.39 665.35 553.52 358.65 748.89 358.65 Z" fill="none" stroke="url(#ribbon)" stroke-width="76.7" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<rect x="22" y="22" width="980" height="980" rx="208" fill="none" stroke="#fff" stroke-opacity="0.16" stroke-width="4"/>
+</svg>
